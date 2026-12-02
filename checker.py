@@ -1011,8 +1011,18 @@ def main():
     passed_both_nodes = [t for t in passed_web_nodes if t in passed_api_nodes]
     logger.info(f"Nodes passing BOTH web and API (GEMINI2): {len(passed_both_nodes)}/{total}")
     update_shadowrocket_conf(conf_path, passed_api_nodes, passed_both_nodes)
-    if not quick_check and passed_xray_candidates:
-        update_xray_client_config(passed_xray_candidates)
+    if not quick_check:
+        xray_targets = list(passed_xray_candidates)
+        if not xray_targets:
+            for u in nodes:
+                if u.startswith("vless://"):
+                    low = u.lower()
+                    if not any(x in low for x in ("wl", "spb", "russia", "transit", "relay")):
+                        xray_targets.append((50, u, u.split("#")[-1]))
+                        if len(xray_targets) >= 5:
+                            break
+        if xray_targets:
+            update_xray_client_config(xray_targets)
     
     # ------------------ STATE & NOTIFICATION LOGIC ------------------
     state_file = Path(__file__).resolve().parent / "checker_state.json"
