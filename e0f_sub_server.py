@@ -620,7 +620,15 @@ def sync_profile_awg(headers: dict, profile_name: str, awg_servers: list, all_co
     profile_configs = [c for c in all_configs if c.get('name') == profile_name]
     config_by_server = {}
     for c in profile_configs:
-        config_by_server[str(c.get('serverId'))] = c
+        csid = str(c.get('serverId'))
+        prev = config_by_server.get(csid)
+        if prev is None:
+            config_by_server[csid] = c
+        else:
+            prev_key = (bool(prev.get('isActive', True)), prev.get('createdAt', ''))
+            cur_key = (bool(c.get('isActive', True)), c.get('createdAt', ''))
+            if cur_key > prev_key:
+                config_by_server[csid] = c
 
     uris = []
     created_count = 0
@@ -636,6 +644,9 @@ def sync_profile_awg(headers: dict, profile_name: str, awg_servers: list, all_co
             c = config_by_server[sid]
             conf_to_use = c.get('config') or c.get('configLegacy')
         elif create_missing:
+            if len(all_configs) == 0 and (s.get('userStandaloneConfigsCount', 0) > 0 or s.get('userHasActiveConfig')):
+                logger.warning(f"[{profile_name}] Safety guard: all_configs is empty while '{sname}' reports standalone={s.get('userStandaloneConfigsCount', 0)}/active={s.get('userHasActiveConfig')}. Skipping creation.")
+                continue
             used = s.get('userCreationsUsed', 0)
             lim = s.get('userCreationsLimit', 5)
             if used < lim:
@@ -729,7 +740,7 @@ def do_sync() -> dict:
 
         time.sleep(1.0)
         try:
-            r_cfg = fetch_api_with_retry("wireguard/configs", headers=headers, max_retries=3, timeout=15)
+            r_cfg = fetch_api_with_retry("wireguard/configs?scope=portal", headers=headers, max_retries=3, timeout=30)
             if r_cfg is not None and r_cfg.status_code == 401:
                 logger.info("e0f.cx returned 401 on configs, attempting auto-login refresh...")
                 new_token = auto_login_e0f()
@@ -737,7 +748,7 @@ def do_sync() -> dict:
                     token = new_token
                     headers["Authorization"] = f"Bearer {token}"
                     time.sleep(1.0)
-                    r_cfg = fetch_api_with_retry("wireguard/configs", headers=headers, max_retries=3, timeout=15)
+                    r_cfg = fetch_api_with_retry("wireguard/configs?scope=portal", headers=headers, max_retries=3, timeout=30)
             if r_cfg is None:
                 raise Exception("wireguard/configs request failed (None response)")
             r_cfg.raise_for_status()
@@ -958,7 +969,7 @@ def delete_profile_via_telegram(name: str) -> dict:
         headers = {"Authorization": f"Bearer {token}"}
         try:
             time.sleep(1.0)
-            r_cfg = fetch_api_with_retry("wireguard/configs", headers=headers, max_retries=3, timeout=15)
+            r_cfg = fetch_api_with_retry("wireguard/configs?scope=portal", headers=headers, max_retries=3, timeout=30)
             if r_cfg.status_code == 200:
                 for c in r_cfg.json():
                     if c.get('name') == real_name:
