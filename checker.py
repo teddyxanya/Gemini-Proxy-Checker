@@ -826,7 +826,9 @@ def update_xray_client_config(candidates: list, xray_conf_path: Path = Path("/ro
         _, outbounds = parse_node_xray(uri)
         if not outbounds:
             continue
-        ob = dict(outbounds[0])
+        ob = json.loads(json.dumps(outbounds[0]))
+        if isinstance(ob.get("streamSettings"), dict):
+            ob["streamSettings"].pop("sockopt", None)
         host_key = f"{parsed_uri.hostname}:{parsed_uri.port}"
         if host_key in seen_hosts:
             continue
