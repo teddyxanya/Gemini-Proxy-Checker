@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.6.0 — 2026-12-20
+- **Переключаемый модуль Shadowrocket (`smartdns.sgmodule`):** добавлена генерация `.sgmodule` с полем `#!arguments=SmartDNS:...` (`{{{SmartDNS}}}` в `[Host]` и `DOMAIN-SET,...,smartdns_direct.list,DIRECT` в `[Rule]`), чтобы можно было менять Smart DNS URL/IP в одном поле и включать/выключать Smart DNS одним тумблером.
+- **Чистый `shadowrocket.conf`:** удалены `include = doheof.conf` и правило `DOMAIN-SET,...,smartdns_direct.list,DIRECT` — базовый конфиг больше не содержит Smart DNS / Google AI `DIRECT`-правил и не может случайно подхватить старый глобальный `doheof.conf`.
+- **Обратная совместимость VPS (`/smartdns-conf`):** `e0f_sub_server.py` теперь автоматически инжектирует `DOMAIN-SET,...,smartdns_direct.list,DIRECT` перед `FINAL,PROXY` при отдаче объединённого конфига.
+- **GitHub Action:** обновлён для автоматического пересчёта всех 3 артефактов (`doheof.conf.template`, `smartdns_direct.list`, `smartdns.sgmodule`).
+
 ## v2.5.0 — 2026-12-20
 - **Единый источник правды (`smartdns_direct.list`):** `scripts/build_smartdns_hosts.py` и GitHub Action теперь генерируют одновременно `doheof.conf.template` (`[Host]`) и `smartdns_direct.list` (формат `DOMAIN-SET` для `[Rule]`).
 - **Синхронизация `[Rule]` в `shadowrocket.conf`:** удалены дублирующиеся и конфликтующие ручные правила (Google AI/Gemini, Steam/Epic/Riot/Origin/EA, Twitch `DIRECT`, и конфликтующий GitHub `PROXY`), заменены на одну строку `DOMAIN-SET,...,smartdns_direct.list,DIRECT`. `twitch-ads -> PROXY` оставлен выше.

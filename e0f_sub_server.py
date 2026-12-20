@@ -360,8 +360,13 @@ def build_merged_smartdns_conf(server: str, update_url: str) -> Optional[str]:
         if line.strip() and not line.strip().startswith("#") and line.strip() != "[Host]"
     ]
 
-    # Strip `include = doheof.conf` and update `update-url` to the request's own URL
+    # Strip `include = doheof.conf` (if present), update `update-url`, and ensure
+    # `smartdns_direct.list` DOMAIN-SET rule is injected right before FINAL,PROXY
+    smartdns_rule = "DOMAIN-SET,https://raw.githubusercontent.com/teddyxanya/Gemini-Proxy-Checker/main/smartdns_direct.list,DIRECT"
+    has_smartdns_rule = any(smartdns_rule in line for line in conf_text.splitlines())
+
     cleaned_lines = []
+    injected_rule = False
     for line in conf_text.splitlines():
         stripped = line.strip()
         if re.match(r"^include\s*=\s*doheof\.conf\s*$", stripped, flags=re.IGNORECASE):
@@ -369,6 +374,10 @@ def build_merged_smartdns_conf(server: str, update_url: str) -> Optional[str]:
         if re.match(r"^update-url\s*=", stripped, flags=re.IGNORECASE):
             cleaned_lines.append(f"update-url = {update_url}")
             continue
+        if not has_smartdns_rule and not injected_rule and re.match(r"^FINAL\s*,", stripped, flags=re.IGNORECASE):
+            cleaned_lines.append("# Injected Smart DNS DIRECT rule (all 7 e0f.cx categories)")
+            cleaned_lines.append(smartdns_rule)
+            injected_rule = True
         cleaned_lines.append(line)
 
     merged = "\n".join(cleaned_lines).rstrip()

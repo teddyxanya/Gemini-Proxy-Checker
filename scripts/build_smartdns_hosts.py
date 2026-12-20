@@ -4,7 +4,7 @@ Generate a Shadowrocket `[Host]` file (or secret-free template) for e0f.cx
 Smart DNS per-domain routing from maintained, verified GitHub domain lists.
 
 Usage:
-    # Generate secret-free template and DOMAIN-SET rule list
+    # Generate secret-free template, DOMAIN-SET list, and Shadowrocket module
     python3 scripts/build_smartdns_hosts.py
 
     # Generate a ready-to-use local doheof.conf with your personal Smart DNS server
@@ -392,9 +392,33 @@ def build_domain_set_content(suffix_domains: list[str], exact_domains: list[str]
     return "\n".join(lines) + "\n"
 
 
+def build_module_content(suffix_domains: list[str], exact_domains: list[str]) -> str:
+    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    lines = [
+        "#!name=e0f Smart DNS",
+        "#!desc=Routes official e0f.cx Smart DNS services (7 categories) via your custom Smart DNS server.",
+        "#!arguments=SmartDNS:https://dns.google/dns-query",
+        "#!arguments-desc=SmartDNS:\\nPaste your Smart DNS URL (https://... DoH) or plain IP (no commas). Change anytime in module settings.",
+        f"# Generated: {timestamp}",
+        f"# Suffix domains: {len(suffix_domains)} | Exact domains: {len(exact_domains)}",
+        "",
+        "[Rule]",
+        "# Route all 7 e0f.cx Smart DNS categories DIRECT while module is enabled",
+        "DOMAIN-SET,https://raw.githubusercontent.com/teddyxanya/Gemini-Proxy-Checker/main/smartdns_direct.list,DIRECT",
+        "",
+        "[Host]",
+    ]
+    for d in suffix_domains:
+        lines.append(f"{d} = server:{{{{{{SmartDNS}}}}}}")
+        lines.append(f"*.{d} = server:{{{{{{SmartDNS}}}}}}")
+    for d in exact_domains:
+        lines.append(f"{d} = server:{{{{{{SmartDNS}}}}}}")
+    return "\n".join(lines) + "\n"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Build Shadowrocket [Host] block and DOMAIN-SET list for e0f.cx Smart DNS."
+        description="Build Shadowrocket [Host] block, DOMAIN-SET list, and .sgmodule for e0f.cx Smart DNS."
     )
     parser.add_argument(
         "--server",
@@ -410,6 +434,11 @@ def main() -> int:
         "--list-output",
         default="smartdns_direct.list",
         help="Output Shadowrocket DOMAIN-SET file path (default: smartdns_direct.list)",
+    )
+    parser.add_argument(
+        "--module-output",
+        default="smartdns.sgmodule",
+        help="Output Shadowrocket .sgmodule file path (default: smartdns.sgmodule)",
     )
     args = parser.parse_args()
 
@@ -490,6 +519,12 @@ def main() -> int:
         list_path.parent.mkdir(parents=True, exist_ok=True)
         list_path.write_text(build_domain_set_content(suffix_domains, exact_domains), encoding="utf-8")
         print(f"Wrote {list_path}")
+
+    if args.module_output:
+        mod_path = Path(args.module_output)
+        mod_path.parent.mkdir(parents=True, exist_ok=True)
+        mod_path.write_text(build_module_content(suffix_domains, exact_domains), encoding="utf-8")
+        print(f"Wrote {mod_path}")
     return 0
 
 

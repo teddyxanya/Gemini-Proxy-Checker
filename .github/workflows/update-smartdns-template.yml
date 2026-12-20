@@ -21,17 +21,17 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Generate doheof.conf.template and smartdns_direct.list
-        run: python3 scripts/build_smartdns_hosts.py --output doheof.conf.template --list-output smartdns_direct.list
+      - name: Generate doheof.conf.template, smartdns_direct.list, and smartdns.sgmodule
+        run: python3 scripts/build_smartdns_hosts.py --output doheof.conf.template --list-output smartdns_direct.list --module-output smartdns.sgmodule
 
       - name: Commit updated files if changed
         run: |
-          if git diff --quiet doheof.conf.template smartdns_direct.list; then
-            echo "No changes to doheof.conf.template or smartdns_direct.list"
+          if git diff --quiet doheof.conf.template smartdns_direct.list smartdns.sgmodule; then
+            echo "No changes to Smart DNS artifacts"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add doheof.conf.template smartdns_direct.list
-          git commit -m "chore(smartdns): update doheof.conf.template and smartdns_direct.list [skip ci]"
+          git add doheof.conf.template smartdns_direct.list smartdns.sgmodule
+          git commit -m "chore(smartdns): update template, list, and sgmodule [skip ci]"
           git push

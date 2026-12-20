@@ -297,38 +297,45 @@ sudo systemctl enable --now e0f-sub
 
 ## 🎯 Настройка Smart DNS (только для сервисов e0f.cx)
 
-Начиная с **v2.5.0**, все 7 категорий сервисов `e0f.cx` Smart DNS (`ai`, `dev`, `files`, `gaming`, `other`, `payments`, `streaming`) синхронизированы между:
-- `doheof.conf.template` — секция `[Host]` с плейсхолдером `<SMART_DNS_SERVER>`;
-- `smartdns_direct.list` — единый `DOMAIN-SET` для `[Rule]` (одна строка `DIRECT` в `shadowrocket.conf`).
+Начиная с **v2.6.0**, базовый `shadowrocket.conf` полностью очищен от правил `DIRECT` для Smart DNS / Google AI и использует **чистый DNS по умолчанию** (`dns-server = https://dns.google/dns-query, https://1.1.1.1/dns-query, 8.8.8.8, 1.1.1.1`).
 
-`shadowrocket.conf` использует **чистый DNS по умолчанию** (`dns-server = https://dns.google/dns-query, https://1.1.1.1/dns-query, 8.8.8.8, 1.1.1.1`), чтобы не ломать посторонние сайты.
+### Вариант 1 (рекомендуемый для частой смены Smart DNS): Модуль Shadowrocket (`smartdns.sgmodule`)
+1. Импортируйте в Shadowrocket (**Модули → + → из URL**):
+   ```text
+   https://raw.githubusercontent.com/teddyxanya/Gemini-Proxy-Checker/main/smartdns.sgmodule
+   ```
+2. Откройте настройки модуля → в единственном поле **`SmartDNS`** вставьте ваш персональный DoH URL (`https://...`) или обычный IP (без запятых).
+3. Включайте/выключайте модуль одним тумблером:
+   - **ON:** все 7 категорий `e0f.cx` (`ai`, `dev`, `files`, `gaming`, `other`, `payments`, `streaming`) идут `DIRECT` через ваш Smart DNS.
+   - **OFF:** все эти сервисы безопасно идут через `PROXY` на чистом DNS.
 
-### Вариант 1 (рекомендуемый): один приватный URL с вашего VPS / Cloudflare Edge
+> **Примечание:** в `.sgmodule` используется стандартная подстановка `{{{SmartDNS}}}` в `[Host]`. Если конкретная сборка iOS Shadowrocket не подставляет `{{{...}}}` внутри `[Host]` (или нужно обойти приоритет `twitch-ads`), используйте **Вариант 2** ниже.
+
+### Вариант 2 (100% надёжный fallback): один приватный URL с вашего VPS
 ```text
-https://sub.your-domain.com/smartdns-conf?token=<SUB_TOKEN>&region=Russia&proto=doh
+https://origin.your-domain.com/smartdns-conf?token=<SUB_TOKEN>&region=Russia&proto=doh
 ```
-- Сервер (`e0f_sub_server.py`) проверяет `token` по `profiles.json`, запрашивает ваш персональный `e0f.cx` Smart DNS (кэш 1 час в памяти, `proto=doh` по умолчанию — работает без whitelist IP), подставляет его в `[Host]` на лету и отдаёт готовый объединённый `shadowrocket.conf` с `Cache-Control: no-store`.
-- Также доступен отдельный `[Host]`-файл: `/doheof.conf?token=<SUB_TOKEN>&region=Russia&proto=doh`.
+- Сервер (`e0f_sub_server.py`) проверяет `token` по `profiles.json`, запрашивает ваш персональный `e0f.cx` Smart DNS (кэш 1 час в памяти, `proto=doh` по умолчанию), автоматически инжектирует `DOMAIN-SET,...,smartdns_direct.list,DIRECT` перед `FINAL,PROXY` и `[Host]` на лету, и отдаёт готовый объединённый `shadowrocket.conf` с `Cache-Control: no-store`.
 - Поддерживаемые параметры: `region=Russia|Germany|USA`, `proto=doh|plain`.
-- Через `cf-sub-worker` оба эндпоинта проксируются напрямую **без кэширования в KV**.
+- Отдельный `[Host]`-файл: `/doheof.conf?token=<SUB_TOKEN>&region=Russia&proto=doh`.
+- *(Для `EDGE_SUB_URL` через Cloudflare Worker требуется отдельный деплой `cf-sub-worker` через `npx wrangler deploy`.)*
 
-### Вариант 2: локальный файл `doheof.conf` (из шаблона)
-1. Скачайте `doheof.conf.template` из корня репозитория.
-2. Замените `<SMART_DNS_SERVER>` на ваш персональный **e0f.cx Smart DNS IP** или **DoH URL** (в `doheof.conf` должна быть **только** секция `[Host]`, БЕЗ `[General] dns-server = ...`!).
-3. Сохраните файл на устройстве рядом с `shadowrocket.conf` под именем `doheof.conf` (не коммитьте в Git — файл в `.gitignore`).
-
-### Вариант 3: генерация локально одной командой
+### Вариант 3: локальная генерация
 ```bash
 python3 scripts/build_smartdns_hosts.py --server <IP_OR_DOH_URL> --output doheof.conf
 ```
 
-Оба файла (`doheof.conf.template` и `smartdns_direct.list`) автоматически обновляются еженедельным GitHub Action `.github/workflows/update-smartdns-template.yml`.
+Все три артефакта (`doheof.conf.template`, `smartdns_direct.list`, `smartdns.sgmodule`) автоматически обновляются еженедельным GitHub Action `.github/workflows/update-smartdns-template.yml`.
 
 ---
 
 ## 📝 История изменений (Changelog)
 
 Актуальный журнал изменений вынесен в [`CHANGELOG.md`](CHANGELOG.md).
+
+### v2.6.0 (2026-12-20)
+* Добавлен переключаемый модуль Shadowrocket `smartdns.sgmodule` с полем `#!arguments=SmartDNS:...` (`{{{SmartDNS}}}`).
+* Из `shadowrocket.conf` убраны `include = doheof.conf` и `DOMAIN-SET,...,smartdns_direct.list,DIRECT`; `e0f_sub_server.py` инжектирует правило автоматически в `/smartdns-conf`.
 
 ### v2.5.0 (2026-12-20)
 * Добавлен единый `DOMAIN-SET` файл `smartdns_direct.list` и убраны дублирующиеся/конфликтующие ручные правила из `shadowrocket.conf`.
