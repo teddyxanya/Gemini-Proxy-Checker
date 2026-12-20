@@ -131,8 +131,11 @@ SEED_SUFFIX_DOMAINS = {
         "devin.ai",
         "deepl.com",
         "deepwiki.com",
+        "fonts.googleapis.com",
+        "fonts.gstatic.com",
         "genspark.ai",
         "mistral.ai",
+        "ogs.google.com",
         "openrouter.ai",
         "runwayml.com",
         "suno.com",
@@ -155,6 +158,7 @@ SEED_SUFFIX_DOMAINS = {
         "bungie.net",
         "playfab.com",
         "playfabapi.com",
+        "psn.net",
     ],
     "other": [
         "bumble.com",
@@ -171,13 +175,33 @@ SEED_SUFFIX_DOMAINS = {
     ],
 }
 
-# Domains kept on clean/RU DNS in shadowrocket.conf `[Host]` — never override here.
+# Domains kept on clean/RU DNS in shadowrocket.conf `[Host]`, plus shared CDN/analytics
+# and broad Google endpoints that can cause RU-IP geo leaks or split non-e0f traffic.
 EXCLUDED_TLDS = (".ru", ".su", ".by", ".xn--p1ai", ".рф")
 EXCLUDED_SUFFIXES = (
     "bitrix24.com",
     "rubetek.net",
     "rubetek.com",
     "testflight.apple.com",
+    # Shared Cloudflare/analytics/telemetry/widget domains (keep AI-specific gateway.ai.cloudflare.com / openai.com.cdn.cloudflare.net)
+    "challenges.cloudflare.com",
+    "static.cloudflareinsights.com",
+    "intercom.io",
+    "intercomcdn.com",
+    "segment.io",
+    "browser-intake-datadoghq.com",
+    "http-intake.logs.us5.datadoghq.com",
+    "self.events.data.microsoft.com",
+    "location.microsoft.com",
+    "firebaseinstallations.googleapis.com",
+    "trustedanalytics.com",
+    "trustedanalytics.net",
+    "snap-telemetry.io",
+    # Broad non-AI Google endpoints (RU-IP leak risk)
+    "suggestqueries.google.com",
+    "apis.google.com",
+    "clients6.google.com",
+    "lookerstudio.google.com",
 )
 
 # Skip overly broad Google / Apple / Microsoft root domains if an upstream list ever adds them.

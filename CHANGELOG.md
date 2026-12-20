@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.6.1 — 2026-12-20
+- **Устранены утечки shared CDN / аналитики / широких Google-доменов:** из `scripts/build_smartdns_hosts.py` исключены `challenges.cloudflare.com`, `static.cloudflareinsights.com`, `intercom.io`, `intercomcdn.com`, `segment.io`, `browser-intake-datadoghq.com`, `http-intake.logs.us5.datadoghq.com`, `self.events.data.microsoft.com`, `location.microsoft.com`, `firebaseinstallations.googleapis.com`, `trustedanalytics.com`, `trustedanalytics.net`, `snap-telemetry.io`, `suggestqueries.google.com`, `apis.google.com`, `clients6.google.com`, `lookerstudio.google.com` (AI-специфичные `gateway.ai.cloudflare.com` и `openai.com.cdn.cloudflare.net` сохранены).
+- **Дополнены недостающие точные домены `e0f.cx`:** добавлены `fonts.googleapis.com`, `fonts.gstatic.com`, `ogs.google.com`, `psn.net`. Намеренно не добавлялись `www.gstatic.com` (используется `generate_204`) и `lh3–lh5.googleusercontent.com` (общие с Photos/Drive/Gmail).
+- Перегенерированы `doheof.conf.template`, `smartdns_direct.list` и `smartdns.sgmodule`; обновлены два устаревших комментария в `shadowrocket.conf`.
+
 ## v2.6.0 — 2026-12-20
 - **Переключаемый модуль Shadowrocket (`smartdns.sgmodule`):** добавлена генерация `.sgmodule` с полем `#!arguments=SmartDNS:...` (`{{{SmartDNS}}}` в `[Host]` и `DOMAIN-SET,...,smartdns_direct.list,DIRECT` в `[Rule]`), чтобы можно было менять Smart DNS URL/IP в одном поле и включать/выключать Smart DNS одним тумблером.
 - **Чистый `shadowrocket.conf`:** удалены `include = doheof.conf` и правило `DOMAIN-SET,...,smartdns_direct.list,DIRECT` — базовый конфиг больше не содержит Smart DNS / Google AI `DIRECT`-правил и не может случайно подхватить старый глобальный `doheof.conf`.
