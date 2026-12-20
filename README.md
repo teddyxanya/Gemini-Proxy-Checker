@@ -295,30 +295,44 @@ sudo systemctl enable --now e0f-sub
 
 ---
 
-## 🎯 Настройка локального `doheof.conf` (Smart DNS только для сервисов e0f.cx)
+## 🎯 Настройка Smart DNS (только для сервисов e0f.cx)
 
-Начиная с **v2.4.0**, `shadowrocket.conf` использует **чистый DNS по умолчанию** (`dns-server = https://dns.google/dns-query, https://1.1.1.1/dns-query, 8.8.8.8, 1.1.1.1`), чтобы не ломать посторонние сайты.
+Начиная с **v2.5.0**, все 7 категорий сервисов `e0f.cx` Smart DNS (`ai`, `dev`, `files`, `gaming`, `other`, `payments`, `streaming`) синхронизированы между:
+- `doheof.conf.template` — секция `[Host]` с плейсхолдером `<SMART_DNS_SERVER>`;
+- `smartdns_direct.list` — единый `DOMAIN-SET` для `[Rule]` (одна строка `DIRECT` в `shadowrocket.conf`).
 
-Локальный файл `doheof.conf` по-прежнему подключается через `include = doheof.conf`, но теперь в нём **должна быть только секция `[Host]`** (НЕ добавляйте `[General]` или `dns-server = ...` в `doheof.conf`, иначе Smart DNS снова перехватит все домены!).
+`shadowrocket.conf` использует **чистый DNS по умолчанию** (`dns-server = https://dns.google/dns-query, https://1.1.1.1/dns-query, 8.8.8.8, 1.1.1.1`), чтобы не ломать посторонние сайты.
 
-### Вариант 1: из готового шаблона `doheof.conf.template`
+### Вариант 1 (рекомендуемый): один приватный URL с вашего VPS / Cloudflare Edge
+```text
+https://sub.your-domain.com/smartdns-conf?token=<SUB_TOKEN>&region=Russia&proto=doh
+```
+- Сервер (`e0f_sub_server.py`) проверяет `token` по `profiles.json`, запрашивает ваш персональный `e0f.cx` Smart DNS (кэш 1 час в памяти, `proto=doh` по умолчанию — работает без whitelist IP), подставляет его в `[Host]` на лету и отдаёт готовый объединённый `shadowrocket.conf` с `Cache-Control: no-store`.
+- Также доступен отдельный `[Host]`-файл: `/doheof.conf?token=<SUB_TOKEN>&region=Russia&proto=doh`.
+- Поддерживаемые параметры: `region=Russia|Germany|USA`, `proto=doh|plain`.
+- Через `cf-sub-worker` оба эндпоинта проксируются напрямую **без кэширования в KV**.
+
+### Вариант 2: локальный файл `doheof.conf` (из шаблона)
 1. Скачайте `doheof.conf.template` из корня репозитория.
-2. Замените `<SMART_DNS_SERVER>` на ваш персональный **e0f.cx Smart DNS IP** или **DoH URL** (например, `1.2.3.4` или `https://ваш-персональный-doh/dns-query`).
-   > Совет: обычный IP (`server:1.2.3.4`) работает во всех версиях Shadowrocket; DoH (`server:https://...`) требует актуальной сборки iOS Shadowrocket.
-3. Сохраните файл на устройстве рядом с `shadowrocket.conf` под именем `doheof.conf`. **Не коммитьте `doheof.conf` в Git** (файл добавлен в `.gitignore`).
+2. Замените `<SMART_DNS_SERVER>` на ваш персональный **e0f.cx Smart DNS IP** или **DoH URL** (в `doheof.conf` должна быть **только** секция `[Host]`, БЕЗ `[General] dns-server = ...`!).
+3. Сохраните файл на устройстве рядом с `shadowrocket.conf` под именем `doheof.conf` (не коммитьте в Git — файл в `.gitignore`).
 
-### Вариант 2: генерация одной командой
+### Вариант 3: генерация локально одной командой
 ```bash
 python3 scripts/build_smartdns_hosts.py --server <IP_OR_DOH_URL> --output doheof.conf
 ```
 
-Шаблон `doheof.conf.template` собирается из поддерживаемых GitHub-списков (`v2fly/domain-list-community`, `itdoginfo/allow-domains`, `hydraponique/roscomvpn-geosite`, `blackmatrix7/ios_rule_script`) и автоматически обновляется еженедельным GitHub Action `.github/workflows/update-smartdns-template.yml`.
+Оба файла (`doheof.conf.template` и `smartdns_direct.list`) автоматически обновляются еженедельным GitHub Action `.github/workflows/update-smartdns-template.yml`.
 
 ---
 
 ## 📝 История изменений (Changelog)
 
 Актуальный журнал изменений вынесен в [`CHANGELOG.md`](CHANGELOG.md).
+
+### v2.5.0 (2026-12-20)
+* Добавлен единый `DOMAIN-SET` файл `smartdns_direct.list` и убраны дублирующиеся/конфликтующие ручные правила из `shadowrocket.conf`.
+* Добавлены token-gated эндпоинты `/smartdns-conf` и `/doheof.conf` в `e0f_sub_server.py` (1h in-memory кэш, `proto=doh` по умолчанию, `Cache-Control: no-store`) и pass-through без KV-кэша в `cf-sub-worker`.
 
 ### v2.4.0 (2026-12-20)
 * Переведён `shadowrocket.conf` на чистый DNS по умолчанию; `doheof.conf` используется только для секции `[Host]` сервисов `e0f.cx` Smart DNS.

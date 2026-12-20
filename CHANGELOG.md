@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.5.0 — 2026-12-20
+- **Единый источник правды (`smartdns_direct.list`):** `scripts/build_smartdns_hosts.py` и GitHub Action теперь генерируют одновременно `doheof.conf.template` (`[Host]`) и `smartdns_direct.list` (формат `DOMAIN-SET` для `[Rule]`).
+- **Синхронизация `[Rule]` в `shadowrocket.conf`:** удалены дублирующиеся и конфликтующие ручные правила (Google AI/Gemini, Steam/Epic/Riot/Origin/EA, Twitch `DIRECT`, и конфликтующий GitHub `PROXY`), заменены на одну строку `DOMAIN-SET,...,smartdns_direct.list,DIRECT`. `twitch-ads -> PROXY` оставлен выше.
+- **Один приватный URL для Shadowrocket:** в `e0f_sub_server.py` добавлены token-gated эндпоинты `/smartdns-conf?token=<TOKEN>&region=Russia&proto=doh` (готовый объединённый `shadowrocket.conf` без ручного `doheof.conf`) и `/doheof.conf?token=<TOKEN>` (только `[Host]`) с кэшированием ответа `e0f.cx/api/smart-dns/config` на 1 час в памяти и `Cache-Control: no-store`.
+- **Cloudflare Worker (`cf-sub-worker`):** добавлен pass-through без KV-кэширования для `/smartdns-conf` и `/doheof.conf`.
+
 ## v2.4.0 — 2026-12-20
 - Переведён `shadowrocket.conf` на чистый DNS по умолчанию (`dns-server = https://dns.google/dns-query, https://1.1.1.1/dns-query, 8.8.8.8, 1.1.1.1`) вместо глобального перехвата всех доменов через `doheof.conf`.
 - Сохранён `include = doheof.conf`, но теперь локальный файл должен содержать только секцию `[Host]` для доменов сервисов `e0f.cx` Smart DNS (без `[General] dns-server`).

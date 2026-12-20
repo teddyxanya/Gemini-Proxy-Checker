@@ -144,6 +144,63 @@ export default {
       });
     }
 
+    // Token-gated Smart DNS config pass-through (NO KV caching)
+    if (
+      url.pathname === "/smartdns-conf" ||
+      url.pathname === "/smartdns-conf/" ||
+      url.pathname === "/doheof.conf" ||
+      url.pathname === "/doheof.conf/"
+    ) {
+      const token = url.searchParams.get("token") || "";
+      if (!token) {
+        return new Response("Missing token parameter.", {
+          status: 400,
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Cache-Control": "no-store"
+          }
+        });
+      }
+
+      const normalizedPath = url.pathname.replace(/\/+$/, "");
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
+        const vpsUrl = `${originUrl}${normalizedPath}?${url.searchParams.toString()}`;
+        const vpsResponse = await fetch(vpsUrl, {
+          method: "GET",
+          headers: {
+            "User-Agent": request.headers.get("User-Agent") || "CF-Worker-SmartDNS",
+            "Accept": "text/plain,*/*"
+          },
+          signal: controller.signal
+        });
+        clearTimeout(timeoutId);
+
+        const bodyText = await vpsResponse.text();
+        return new Response(bodyText, {
+          status: vpsResponse.status,
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Pragma": "no-cache",
+            "Expires": "0",
+            "X-Sub-Source": "VPS-Primary-Live-NoCache"
+          }
+        });
+      } catch (vpsErr) {
+        console.warn("Smart DNS config pass-through failed:", vpsErr);
+        return new Response("Error: Smart DNS config endpoint unavailable.", {
+          status: 503,
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Cache-Control": "no-store"
+          }
+        });
+      }
+    }
+
     // Default route
     return new Response("Cloudflare Subscription Disaster Recovery Node active. Query /sub?token=...", {
       status: 200,

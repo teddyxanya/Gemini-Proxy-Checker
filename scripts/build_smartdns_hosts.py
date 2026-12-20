@@ -4,7 +4,7 @@ Generate a Shadowrocket `[Host]` file (or secret-free template) for e0f.cx
 Smart DNS per-domain routing from maintained, verified GitHub domain lists.
 
 Usage:
-    # Generate secret-free template (default: doheof.conf.template)
+    # Generate secret-free template and DOMAIN-SET rule list
     python3 scripts/build_smartdns_hosts.py
 
     # Generate a ready-to-use local doheof.conf with your personal Smart DNS server
@@ -376,8 +376,26 @@ def build_hosts_content(
     return "\n".join(lines) + "\n"
 
 
+def build_domain_set_content(suffix_domains: list[str], exact_domains: list[str]) -> str:
+    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    lines = [
+        "# e0f.cx Smart DNS DOMAIN-SET for Shadowrocket [Rule]",
+        f"# Generated: {timestamp}",
+        f"# Suffix domains (.domain): {len(suffix_domains)} | Exact domains (domain): {len(exact_domains)}",
+        "# Usage in shadowrocket.conf [Rule]:",
+        "#   DOMAIN-SET,https://raw.githubusercontent.com/teddyxanya/Gemini-Proxy-Checker/main/smartdns_direct.list,DIRECT",
+    ]
+    for d in suffix_domains:
+        lines.append(f".{d}")
+    for d in exact_domains:
+        lines.append(d)
+    return "\n".join(lines) + "\n"
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build Shadowrocket [Host] block for e0f.cx Smart DNS.")
+    parser = argparse.ArgumentParser(
+        description="Build Shadowrocket [Host] block and DOMAIN-SET list for e0f.cx Smart DNS."
+    )
     parser.add_argument(
         "--server",
         default=PLACEHOLDER,
@@ -386,7 +404,12 @@ def main() -> int:
     parser.add_argument(
         "--output",
         default="doheof.conf.template",
-        help="Output file path (default: doheof.conf.template)",
+        help="Output [Host] file path (default: doheof.conf.template)",
+    )
+    parser.add_argument(
+        "--list-output",
+        default="smartdns_direct.list",
+        help="Output Shadowrocket DOMAIN-SET file path (default: smartdns_direct.list)",
     )
     args = parser.parse_args()
 
@@ -461,6 +484,12 @@ def main() -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(build_hosts_content(suffix_domains, exact_domains, args.server), encoding="utf-8")
     print(f"Wrote {out_path}")
+
+    if args.list_output:
+        list_path = Path(args.list_output)
+        list_path.parent.mkdir(parents=True, exist_ok=True)
+        list_path.write_text(build_domain_set_content(suffix_domains, exact_domains), encoding="utf-8")
+        print(f"Wrote {list_path}")
     return 0
 
 

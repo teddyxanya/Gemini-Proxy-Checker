@@ -243,6 +243,161 @@ def auto_login_e0f() -> Optional[str]:
     return None
 
 
+SMARTDNS_CACHE_TTL_SEC = 3600
+_smartdns_cache_lock = threading.Lock()
+_smartdns_cache: Dict[str, Any] = {"fetched_at": 0.0, "servers": []}
+
+
+def fetch_e0f_smartdns_servers(force_refresh: bool = False) -> List[Dict[str, Any]]:
+    """Fetch e0f.cx Smart DNS server list with 1-hour in-memory cache and auto-login retry."""
+    now = time.time()
+    with _smartdns_cache_lock:
+        if (
+            not force_refresh
+            and _smartdns_cache["servers"]
+            and (now - _smartdns_cache["fetched_at"]) < SMARTDNS_CACHE_TTL_SEC
+        ):
+            return list(_smartdns_cache["servers"])
+
+    env_vars = load_env()
+    token = env_vars.get("EOF_TOKEN") or os.environ.get("EOF_TOKEN") or ""
+    if not token:
+        token = auto_login_e0f() or ""
+    if not token:
+        logger.error("Smart DNS config fetch skipped: EOF_TOKEN unavailable.")
+        return []
+
+    url = f"{API_BASE}/smart-dns/config"
+    for attempt in range(2):
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "User-Agent": "Mozilla/5.0",
+        }
+        try:
+            r = requests.get(url, headers=headers, timeout=15)
+            if r.status_code == 401 and attempt == 0:
+                refreshed = auto_login_e0f()
+                if refreshed:
+                    token = refreshed
+                    continue
+            if r.status_code == 200:
+                data = r.json()
+                servers = data.get("servers") or []
+                if isinstance(servers, list) and servers:
+                    with _smartdns_cache_lock:
+                        _smartdns_cache["fetched_at"] = time.time()
+                        _smartdns_cache["servers"] = servers
+                    logger.info(f"Cached {len(servers)} e0f.cx Smart DNS server entries.")
+                    return list(servers)
+                logger.warning("e0f.cx Smart DNS config returned empty servers list.")
+                return []
+            logger.error(f"e0f.cx Smart DNS config HTTP {r.status_code}")
+            break
+        except Exception as e:
+            logger.error(f"Exception fetching e0f.cx Smart DNS config: {e}")
+            break
+
+    with _smartdns_cache_lock:
+        return list(_smartdns_cache["servers"])
+
+
+def resolve_smartdns_endpoint(region: str = "Russia", proto: str = "doh") -> Optional[str]:
+    """Resolve personal e0f.cx Smart DNS server endpoint (default: Russia, doh)."""
+    servers = fetch_e0f_smartdns_servers()
+    if not servers:
+        return None
+
+    req_region = (region or "Russia").strip().lower()
+    req_proto = (proto or "doh").strip().lower()
+    if req_proto not in ("doh", "plain"):
+        req_proto = "doh"
+
+    selected = None
+    for srv in servers:
+        if not isinstance(srv, dict):
+            continue
+        srv_region = str(srv.get("region") or "").strip().lower()
+        srv_name = str(srv.get("name") or "").strip().lower()
+        if srv_region == req_region or req_region in srv_name:
+            selected = srv
+            break
+    if selected is None:
+        selected = servers[0]
+
+    field = "doh" if req_proto == "doh" else "plainDns"
+    endpoint = selected.get(field) or selected.get("doh") or selected.get("plainDns")
+    if isinstance(endpoint, str) and endpoint.strip():
+        return endpoint.strip()
+    return None
+
+
+def build_smartdns_host_file(server: str) -> Optional[str]:
+    """Build personalized standalone [Host] file in memory from doheof.conf.template."""
+    tpl_path = BASE_DIR / "doheof.conf.template"
+    if not tpl_path.exists():
+        logger.error("doheof.conf.template not found.")
+        return None
+    tpl = tpl_path.read_text(encoding="utf-8")
+    return tpl.replace("<SMART_DNS_SERVER>", server)
+
+
+def build_merged_smartdns_conf(server: str, update_url: str) -> Optional[str]:
+    """Build full merged shadowrocket.conf in memory with personalized [Host] entries."""
+    conf_path = BASE_DIR / "shadowrocket.conf"
+    tpl_path = BASE_DIR / "doheof.conf.template"
+    if not conf_path.exists() or not tpl_path.exists():
+        logger.error("shadowrocket.conf or doheof.conf.template not found.")
+        return None
+
+    conf_text = conf_path.read_text(encoding="utf-8")
+    tpl_text = tpl_path.read_text(encoding="utf-8")
+
+    # Extract only the active `host = server:...` lines from the template
+    host_lines = [
+        line.replace("<SMART_DNS_SERVER>", server)
+        for line in tpl_text.splitlines()
+        if line.strip() and not line.strip().startswith("#") and line.strip() != "[Host]"
+    ]
+
+    # Strip `include = doheof.conf` and update `update-url` to the request's own URL
+    cleaned_lines = []
+    for line in conf_text.splitlines():
+        stripped = line.strip()
+        if re.match(r"^include\s*=\s*doheof\.conf\s*$", stripped, flags=re.IGNORECASE):
+            continue
+        if re.match(r"^update-url\s*=", stripped, flags=re.IGNORECASE):
+            cleaned_lines.append(f"update-url = {update_url}")
+            continue
+        cleaned_lines.append(line)
+
+    merged = "\n".join(cleaned_lines).rstrip()
+    if "[Host]" in merged:
+        merged += "\n\n# e0f.cx Smart DNS per-domain entries (injected dynamically)\n" + "\n".join(host_lines) + "\n"
+    else:
+        merged += "\n\n[Host]\n" + "\n".join(host_lines) + "\n"
+    return merged
+
+
+def build_self_update_url(headers: Any, path: str, query: str) -> str:
+    """Build HTTPS self-referencing update-url from env or forwarded headers."""
+    env_vars = load_env()
+    base = (
+        env_vars.get("ORIGIN_SUB_URL")
+        or os.environ.get("ORIGIN_SUB_URL")
+        or env_vars.get("EDGE_SUB_URL")
+        or os.environ.get("EDGE_SUB_URL")
+        or ""
+    ).strip().rstrip("/")
+    if not base:
+        proto = headers.get("X-Forwarded-Proto", "https")
+        host = headers.get("Host", "")
+        if proto not in ("http", "https"):
+            proto = "https"
+        base = f"{proto}://{host}".rstrip("/")
+    return f"{base}{path}?{query}" if query else f"{base}{path}"
+
+
 def load_profiles() -> dict:
     """Loads profiles from JSON, initializes default profile 'Xan' if empty"""
     if PROFILES_FILE.exists():
@@ -1458,6 +1613,69 @@ class SubscriptionHandler(BaseHTTPRequestHandler):
                 if self.command != 'HEAD':
                     self.wfile.write(conf_bytes)
                 return
+
+        # 3.2 Token-gated personalized Smart DNS configs (/smartdns-conf, /doheof.conf)
+        if path in ("/smartdns-conf", "/doheof.conf"):
+            profiles = load_profiles()
+            valid_tokens = [p.get("sub_token") for p in profiles.values() if isinstance(p, dict) and p.get("sub_token")]
+            if not req_token or req_token not in valid_tokens:
+                body = b"403 Forbidden: Invalid subscription token.\n"
+                self.send_response(403)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if self.command != 'HEAD':
+                    self.wfile.write(body)
+                return
+
+            region = qs.get("region", ["Russia"])[0]
+            proto = qs.get("proto", ["doh"])[0]
+            server_endpoint = resolve_smartdns_endpoint(region=region, proto=proto)
+            if not server_endpoint:
+                body = b"503 Service Unavailable: Unable to resolve e0f.cx Smart DNS server.\n"
+                self.send_response(503)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if self.command != 'HEAD':
+                    self.wfile.write(body)
+                return
+
+            if path == "/doheof.conf":
+                rendered = build_smartdns_host_file(server_endpoint)
+            else:
+                self_url = build_self_update_url(self.headers, path, parsed.query)
+                rendered = build_merged_smartdns_conf(server_endpoint, self_url)
+
+            if rendered is None:
+                body = b"500 Internal Server Error: Template or base config missing.\n"
+                self.send_response(500)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if self.command != 'HEAD':
+                    self.wfile.write(body)
+                return
+
+            payload = rendered.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Connection", "close")
+            self.send_header("Profile-Update-Interval", "1")
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("Expires", "0")
+            self.end_headers()
+            if self.command != 'HEAD':
+                self.wfile.write(payload)
+            return
 
         # 4. Web status page (public)
         if path == "/status":
