@@ -1,0 +1,37 @@
+name: Update Smart DNS Host Template
+
+on:
+  schedule:
+    # Run weekly on Mondays at 04:00 UTC
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-template:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate doheof.conf.template
+        run: python3 scripts/build_smartdns_hosts.py --output doheof.conf.template
+
+      - name: Commit updated template if changed
+        run: |
+          if git diff --quiet doheof.conf.template; then
+            echo "No changes to doheof.conf.template"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add doheof.conf.template
+          git commit -m "chore(smartdns): update doheof.conf.template from upstream lists [skip ci]"
+          git push

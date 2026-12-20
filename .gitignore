@@ -18,6 +18,7 @@ shared_proto_state.json
 sub_cache_*.txt
 awg_*
 profiles.json
+doheof.conf
 
 # Scratch & test scripts
 patch*.py

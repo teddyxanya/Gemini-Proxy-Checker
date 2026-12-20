@@ -295,7 +295,35 @@ sudo systemctl enable --now e0f-sub
 
 ---
 
+## 🎯 Настройка локального `doheof.conf` (Smart DNS только для сервисов e0f.cx)
+
+Начиная с **v2.4.0**, `shadowrocket.conf` использует **чистый DNS по умолчанию** (`dns-server = https://dns.google/dns-query, https://1.1.1.1/dns-query, 8.8.8.8, 1.1.1.1`), чтобы не ломать посторонние сайты.
+
+Локальный файл `doheof.conf` по-прежнему подключается через `include = doheof.conf`, но теперь в нём **должна быть только секция `[Host]`** (НЕ добавляйте `[General]` или `dns-server = ...` в `doheof.conf`, иначе Smart DNS снова перехватит все домены!).
+
+### Вариант 1: из готового шаблона `doheof.conf.template`
+1. Скачайте `doheof.conf.template` из корня репозитория.
+2. Замените `<SMART_DNS_SERVER>` на ваш персональный **e0f.cx Smart DNS IP** или **DoH URL** (например, `1.2.3.4` или `https://ваш-персональный-doh/dns-query`).
+   > Совет: обычный IP (`server:1.2.3.4`) работает во всех версиях Shadowrocket; DoH (`server:https://...`) требует актуальной сборки iOS Shadowrocket.
+3. Сохраните файл на устройстве рядом с `shadowrocket.conf` под именем `doheof.conf`. **Не коммитьте `doheof.conf` в Git** (файл добавлен в `.gitignore`).
+
+### Вариант 2: генерация одной командой
+```bash
+python3 scripts/build_smartdns_hosts.py --server <IP_OR_DOH_URL> --output doheof.conf
+```
+
+Шаблон `doheof.conf.template` собирается из поддерживаемых GitHub-списков (`v2fly/domain-list-community`, `itdoginfo/allow-domains`, `hydraponique/roscomvpn-geosite`, `blackmatrix7/ios_rule_script`) и автоматически обновляется еженедельным GitHub Action `.github/workflows/update-smartdns-template.yml`.
+
+---
+
 ## 📝 История изменений (Changelog)
+
+Актуальный журнал изменений вынесен в [`CHANGELOG.md`](CHANGELOG.md).
+
+### v2.4.0 (2026-12-20)
+* Переведён `shadowrocket.conf` на чистый DNS по умолчанию; `doheof.conf` используется только для секции `[Host]` сервисов `e0f.cx` Smart DNS.
+* Добавлены `scripts/build_smartdns_hosts.py`, `doheof.conf.template`, `.github/workflows/update-smartdns-template.yml` и файл `VERSION`.
+* Сужена секция 4 `[Rule]` в `shadowrocket.conf` (убран широкий `DOMAIN-KEYWORD,google,DIRECT`).
 
 ### v2.3.1 (2026-11-08)
 * 🛡️ **AmneziaWG 3.1 & WireGuard Protocol Parity**:
