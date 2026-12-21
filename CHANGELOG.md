@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.10.0 — 2026-12-21
+- **Уникальные имена RU AWG узлов:** в `config_to_wireguard_node()` добавлены `#{server_id} :{port}` для `Russia SPB (AWG)`/`(WG)`, устраняя 4 одинаковых имени для 4 разных RU endpoint'ов.
+- **8 протоколов SPB Relay:** `get_relay_protocol_links()` расширен до 8 протоколов — добавлены `8447` `VLESS + gRPC + Reality` (`grpc-relay`), `443` `Trojan + WS + TLS` (`/trojan-ws`), и `8449/udp` `Hysteria2` (чтение из `/etc/hysteria/config.yaml` с `obfs=salamander`). Для `8443` сохранён тег `🇷🇺 SPB Relay (VLESS)` для совместимости с группами `shadowrocket.conf`.
+- **Автоинъекция в `/sub?token=...` без дублей:** `do_sync()` теперь автоматически добавляет все ссылки из `get_relay_protocol_links()` и пропускает старые статические `SPB_RELAY_SS_URI`/`SPB_RELAY_VLESS_URI`/`SPB_TRANSIT_URI` (0 дублей для `8388`/`8443`).
+- **Мониторинг `hysteria2-relay.service`:** добавлен в `get_vpn_stack_status()`, `/api/dashboard-status` и карточку `SPB Relay` в `/dashboard`.
+- **Обновлён `deploy/`:** `xray-relay.config.template.json` (все 7 inbound'ов), добавлены `hysteria2-relay.config.template.yaml` и `hysteria2-relay.service.template`, обновлены `bootstrap-vps.sh` и `MIGRATION.md`.
+
 ## v2.9.1 — 2026-12-21
 - Исправлен парсинг вывода `xray x25519 -i` (Xray 26.x использует метку `Password (PublicKey)`) в `_derive_reality_public_key()`, чтобы параметр `pbk=` корректно заполнялся во всех Reality-ссылках (`8443`, `8444`, `8445`).
 

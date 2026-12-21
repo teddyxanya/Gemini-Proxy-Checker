@@ -1,0 +1,28 @@
+listen: :8449
+
+tls:
+  cert: /etc/hysteria/cert.pem
+  key: /etc/hysteria/key.pem
+
+auth:
+  type: password
+  password: <HY2_PASSWORD>
+
+obfs:
+  type: salamander
+  salamander:
+    password: <HY2_OBFS_PASSWORD>
+
+outbounds:
+  - name: eu-proxy
+    type: http
+    http:
+      url: http://127.0.0.1:1080
+
+acl:
+  inline:
+    - reject(127.0.0.0/8)
+    - reject(10.0.0.0/8)
+    - reject(172.16.0.0/12)
+    - reject(192.168.0.0/16)
+    - eu-proxy(all)

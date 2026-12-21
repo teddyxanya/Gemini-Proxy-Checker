@@ -32,7 +32,7 @@ scp ./backup.xray.json root@<NEW_VPS_IP>:/usr/local/etc/xray/config.json
 - `RELAY_PUBLIC_HOST` — внешний IP/хост нового VPS (для генерации ссылок импорта в дашборде).
 - `ORIGIN_SUB_URL` — домен нового VPS (используется и для `VLESS + WS + TLS` на `/vless-ws`).
 
-*(Если создаёте `config.json` с нуля из `deploy/xray-relay.config.template.json` — в нём уже описаны все 5 inbound'ов: `8443` Reality `dl.google.com`, `8444` Reality RU SNI `yandex.ru`, `8445` XHTTP+Reality `/xhttp-relay`, `127.0.0.1:8446` WS `/vless-ws`, `8388` Shadowsocks. Замените `<UUID>`, `<PRIVATE_KEY>`, `<SHORT_ID>`, `<SS_PASSWORD>`.)*
+*(Если создаёте `config.json` с нуля из `deploy/xray-relay.config.template.json` — в нём уже описаны все 7 inbound'ов: `8443` Reality `dl.google.com`, `8444` Reality RU SNI `yandex.ru`, `8445` XHTTP+Reality `/xhttp-relay`, `127.0.0.1:8446` VLESS+WS `/vless-ws`, `8447` VLESS+gRPC+Reality `grpc-relay`, `127.0.0.1:8448` Trojan+WS `/trojan-ws`, `8388` Shadowsocks. Замените `<UUID>`, `<PRIVATE_KEY>`, `<SHORT_ID>`, `<TROJAN_PASSWORD>`, `<SS_PASSWORD>`. Для 8-го протокола `Hysteria2 (8449/udp)` используйте `deploy/hysteria2-relay.config.template.yaml` и `deploy/hysteria2-relay.service.template`.)*
 
 ## Шаг 4. Проверка и запуск сервисов (2 мин)
 ```bash

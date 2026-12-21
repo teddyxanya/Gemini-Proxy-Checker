@@ -532,7 +532,7 @@ def get_relay_protocol_links() -> List[Dict[str, Any]]:
                 sid = (rs.get("shortIds") or [""])[0]
                 pbk = configured_pbk or _derive_reality_public_key(str(rs.get("privateKey") or ""))
                 label = "VLESS + Reality (dl.google.com)"
-                tag = urllib.parse.quote("🇷🇺 SPB Relay 8443 (Reality)")
+                tag = urllib.parse.quote("🇷🇺 SPB Relay (VLESS)")
                 q = f"security=reality&encryption=none&pbk={pbk}&headerType=none&fp=chrome&type=tcp&sni={sni}&sid={sid}"
                 if flow:
                     q += f"&flow={flow}"
@@ -577,6 +577,39 @@ def get_relay_protocol_links() -> List[Dict[str, Any]]:
                 )
                 results.append({"name": label, "port": 443, "proto": "vless-ws-tls", "uri": f"vless://{uid}@{ws_host}:443?{q}#{tag}"})
 
+            elif port == 8447 and security == "reality":
+                rs = stream.get("realitySettings") or {}
+                grpc = stream.get("grpcSettings") or {}
+                sni = (rs.get("serverNames") or ["yandex.ru"])[0]
+                sid = (rs.get("shortIds") or [""])[0]
+                svc = str(grpc.get("serviceName") or "grpc-relay")
+                pbk = configured_pbk or _derive_reality_public_key(str(rs.get("privateKey") or ""))
+                label = f"VLESS + gRPC + Reality (RU SNI {sni}, {svc})"
+                tag = urllib.parse.quote("🇷🇺 SPB Relay gRPC (VLESS)")
+                q = (
+                    f"security=reality&encryption=none&pbk={pbk}&fp=chrome&type=grpc"
+                    f"&serviceName={urllib.parse.quote(svc, safe='')}&sni={sni}&sid={sid}"
+                )
+                results.append({"name": label, "port": port, "proto": "vless-grpc-reality", "uri": f"vless://{uid}@{relay_host}:{port}?{q}#{tag}"})
+
+        elif proto == "trojan":
+            clients = settings.get("clients") or []
+            if not clients:
+                continue
+            pwd = str(clients[0].get("password") or "")
+            if not pwd:
+                continue
+            if port == 8448 or (network == "ws" and listen in ("127.0.0.1", "localhost")):
+                ws = stream.get("wsSettings") or {}
+                path = str(ws.get("path") or "/trojan-ws")
+                label = f"Trojan + WS + TLS ({ws_host}:443, {path})"
+                tag = urllib.parse.quote("🇷🇺 SPB Relay WS+TLS (Trojan)")
+                q = (
+                    f"security=tls&type=ws&host={ws_host}&sni={ws_host}"
+                    f"&path={urllib.parse.quote(path, safe='')}&fp=chrome"
+                )
+                results.append({"name": label, "port": 443, "proto": "trojan-ws-tls", "uri": f"trojan://{urllib.parse.quote(pwd, safe='')}@{ws_host}:443?{q}#{tag}"})
+
         elif proto == "shadowsocks" and port:
             method = str(settings.get("method") or "")
             password = str(settings.get("password") or "")
@@ -585,6 +618,31 @@ def get_relay_protocol_links() -> List[Dict[str, Any]]:
                 label = f"Shadowsocks ({method})"
                 tag = urllib.parse.quote(f"🇷🇺 SPB Relay {port} (SS)")
                 results.append({"name": label, "port": port, "proto": "shadowsocks", "uri": f"ss://{userinfo}@{relay_host}:{port}#{tag}"})
+
+    # Optional 8th protocol: Hysteria2 relay from /etc/hysteria/config.yaml (no PyYAML dependency)
+    hy2_cfg_path = Path("/etc/hysteria/config.yaml")
+    if hy2_cfg_path.exists():
+        try:
+            hy2_text = hy2_cfg_path.read_text(encoding="utf-8", errors="replace")
+            m_port = re.search(r"^\s*listen:\s*.*?:(\d+)\s*$", hy2_text, flags=re.MULTILINE)
+            hy2_port = int(m_port.group(1)) if m_port else 8449
+            m_auth = re.search(r"^\s*auth:\s*(?:\n[ \t]+.*)*?\n[ \t]+password:\s*[\"']?([^\s\"'#]+)[\"']?", hy2_text, flags=re.MULTILINE)
+            m_obfs = re.search(r"^\s*salamander:\s*(?:\n[ \t]+.*)*?\n[ \t]+password:\s*[\"']?([^\s\"'#]+)[\"']?", hy2_text, flags=re.MULTILINE)
+            hy2_pwd = m_auth.group(1) if m_auth else ""
+            hy2_obfs = m_obfs.group(1) if m_obfs else ""
+            if hy2_pwd:
+                q = "sni=yandex.ru&insecure=1"
+                if hy2_obfs:
+                    q += f"&obfs=salamander&obfs-password={urllib.parse.quote(hy2_obfs, safe='')}"
+                tag = urllib.parse.quote("🇷🇺 SPB Relay (Hysteria2)")
+                results.append({
+                    "name": "Hysteria2 + Salamander (RU SNI yandex.ru)",
+                    "port": hy2_port,
+                    "proto": "hysteria2-relay",
+                    "uri": f"hysteria2://{urllib.parse.quote(hy2_pwd, safe='')}@{relay_host}:{hy2_port}/?{q}#{tag}",
+                })
+        except Exception as exc:
+            logger.warning(f"Failed parsing /etc/hysteria/config.yaml: {exc}")
 
     return results
 
@@ -606,6 +664,9 @@ def get_vpn_stack_status(force: bool = False) -> Dict[str, Any]:
 
     rc_docker, out_docker, _ = _run_cmd_short(["docker", "inspect", "-f", "{{.State.Status}}", "xray"])
     docker_status = out_docker if rc_docker == 0 and out_docker else (out_docker or "unknown")
+
+    rc_hy2, out_hy2, _ = _run_cmd_short(["systemctl", "is-active", "hysteria2-relay.service"])
+    hy2_status = out_hy2 if rc_hy2 == 0 and out_hy2 else (out_hy2 or "inactive")
 
     # 2. Outbound auto-* tags from Docker xray config (tags only, zero secrets)
     auto_nodes: List[str] = []
@@ -690,6 +751,7 @@ def get_vpn_stack_status(force: bool = False) -> Dict[str, Any]:
     data = {
         "updated_at": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(now)),
         "relay": {"service": "xray.service", "status": relay_status, "ok": relay_status == "active"},
+        "hysteria2_relay": {"service": "hysteria2-relay.service", "status": hy2_status, "ok": hy2_status == "active"},
         "docker_xray": {"container": "xray", "status": docker_status, "ok": docker_status == "running"},
         "eu_exit": eu_exit,
         "auto_nodes": {"count": len(auto_nodes), "tags": auto_nodes},
@@ -1072,7 +1134,7 @@ async function loadStatus(force=false){
     document.getElementById("updated").textContent = "Обновлено: " + d.updated_at + (d.last_sync_at ? " | Синк e0f: " + d.last_sync_at : "");
     setDot("relayDot", d.relay.ok);
     document.getElementById("relayVal").textContent = d.relay.status;
-    document.getElementById("dockerMeta").textContent = "Docker xray: " + d.docker_xray.status + " | auto-нод: " + d.auto_nodes.count;
+    document.getElementById("dockerMeta").textContent = "Docker xray: " + d.docker_xray.status + " | Hy2 Relay: " + ((d.hysteria2_relay && d.hysteria2_relay.status) || "—") + " | auto-нод: " + d.auto_nodes.count;
     const euOk = d.eu_exit.ok && d.eu_exit.country !== "RU";
     setDot("euDot", euOk);
     document.getElementById("euVal").textContent = d.eu_exit.ok ? (d.eu_exit.country + " " + d.eu_exit.city) : "Недоступен";
@@ -1262,10 +1324,15 @@ def config_to_wireguard_node(conf_text: str, server_name: str, country_code: str
     flag = get_flag(country_code)
 
     base_name = server_name
+    ep_port = endpoint.rsplit(':', 1)[-1] if ':' in endpoint else ''
     if server_id == '62' or (country_code.upper() == 'RU' and has_obfs):
-        base_name = "Russia SPB (AWG)"
+        suffix = f" #{server_id}" if server_id else ""
+        port_sfx = f" :{ep_port}" if ep_port else ""
+        base_name = f"Russia SPB (AWG{suffix}{port_sfx})"
     elif server_id == '61' or (country_code.upper() == 'RU' and not has_obfs):
-        base_name = "Russia SPB (WG)"
+        suffix = f" #{server_id}" if server_id else ""
+        port_sfx = f" :{ep_port}" if ep_port else ""
+        base_name = f"Russia SPB (WG{suffix}{port_sfx})"
 
     p_prefix = f"[{profile_name}] " if profile_name else ""
     tag = f"{flag}{p_prefix}{base_name}"
@@ -1666,11 +1733,13 @@ def do_sync() -> dict:
             if p_warns:
                 all_warnings.extend([f"[{p_name}] {w}" for w in p_warns])
 
-            transit_nodes = []
-            for k in ["SPB_RELAY_SS_URI", "SPB_RELAY_VLESS_URI", "SPB_TRANSIT_URI"]:
-                uri = (env_vars.get(k) or os.getenv(k) or "").strip()
-                if uri:
-                    transit_nodes.append(uri)
+            relay_items = get_relay_protocol_links()
+            transit_nodes = [item["uri"] for item in relay_items if item.get("uri")]
+            if not transit_nodes:
+                for k in ["SPB_RELAY_SS_URI", "SPB_RELAY_VLESS_URI", "SPB_TRANSIT_URI"]:
+                    uri = (env_vars.get(k) or os.getenv(k) or "").strip()
+                    if uri:
+                        transit_nodes.append(uri)
             combined_uris = transit_nodes + awg_uris + mieru_uris + tt_uris + hy2_uris + naive_uris
             sub_b64 = base64.b64encode("\n".join(combined_uris).encode('utf-8')).decode('ascii')
 

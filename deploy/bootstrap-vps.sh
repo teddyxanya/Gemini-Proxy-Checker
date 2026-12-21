@@ -37,11 +37,20 @@ if [ ! -f /etc/systemd/system/e0f-sub.service ]; then
     systemctl daemon-reload
 fi
 
-echo "[6/6] Ensuring Xray relay config placeholder exists..."
+echo "[6/6] Ensuring Xray & Hysteria2 relay config placeholders exist..."
 if [ ! -f /usr/local/etc/xray/config.json ]; then
     mkdir -p /usr/local/etc/xray
     cp "${WORKDIR}/deploy/xray-relay.config.template.json" /usr/local/etc/xray/config.json
-    echo "NOTE: Replace <UUID>, <PRIVATE_KEY>, <SHORT_ID>, <SS_PASSWORD> in /usr/local/etc/xray/config.json"
+    echo "NOTE: Replace <UUID>, <PRIVATE_KEY>, <SHORT_ID>, <TROJAN_PASSWORD>, <SS_PASSWORD> in /usr/local/etc/xray/config.json"
+fi
+if [ ! -f /etc/systemd/system/hysteria2-relay.service ]; then
+    cp "${WORKDIR}/deploy/hysteria2-relay.service.template" /etc/systemd/system/hysteria2-relay.service
+    systemctl daemon-reload
+fi
+if [ ! -f /etc/hysteria/config.yaml ]; then
+    mkdir -p /etc/hysteria
+    cp "${WORKDIR}/deploy/hysteria2-relay.config.template.yaml" /etc/hysteria/config.yaml
+    echo "NOTE: Replace <HY2_PASSWORD>, <HY2_OBFS_PASSWORD> and generate TLS cert/key in /etc/hysteria/"
 fi
 
 echo "================================================================"

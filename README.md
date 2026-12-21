@@ -336,6 +336,10 @@ python3 scripts/build_smartdns_hosts.py --server <IP_OR_DOH_URL> --output doheof
 
 Актуальный журнал изменений вынесен в [`CHANGELOG.md`](CHANGELOG.md).
 
+### v2.10.0 (2026-12-21)
+* Исправлены одинаковые имена для 4 разных RU AWG endpoint'ов (`Russia SPB (AWG #<id> :<port>)`).
+* `get_relay_protocol_links()` расширен до 8 протоколов (`+8447 gRPC+Reality`, `+443 Trojan+WS+TLS`, `+8449/udp Hysteria2`), автоинъекция в `/sub` без дублей, статус `hysteria2-relay.service` в `/dashboard`, обновлены шаблоны `deploy/`.
+
 ### v2.9.0 (2026-12-21)
 * Дашборд `/dashboard` переведён на HTTP Basic Auth (`DASHBOARD_USER` / `DASHBOARD_PASS`, `401 Unauthorized` без авторизации, без `?token=` в браузерных запросах); добавлены автопрогрев Smart DNS кэша и карточка **«Протоколы SPB Relay»** с кнопками копирования ссылок для 5 inbound'ов (`8443`, `8444`, `8445`, `8446`, `8388`).
 * Обновлены `deploy/xray-relay.config.template.json`, `.env.example` и `deploy/MIGRATION.md`.
