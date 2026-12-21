@@ -1,5 +1,5 @@
 # e0f.cx Smart DNS DOMAIN-SET for Shadowrocket [Rule]
-# Generated: 2026-12-20 19:14 UTC
+# Generated: 2026-12-21 11:28 UTC
 # Suffix domains (.domain): 1668 | Exact domains (domain): 163
 # Usage in shadowrocket.conf [Rule]:
 #   DOMAIN-SET,https://raw.githubusercontent.com/teddyxanya/Gemini-Proxy-Checker/main/smartdns_direct.list,DIRECT

@@ -2,7 +2,7 @@
 #!desc=Routes official e0f.cx Smart DNS services (7 categories) via your custom Smart DNS server.
 #!arguments=SmartDNS:https://dns.google/dns-query
 #!arguments-desc=SmartDNS:\nPaste your Smart DNS URL (https://... DoH) or plain IP (no commas). Change anytime in module settings.
-# Generated: 2026-12-20 19:14 UTC
+# Generated: 2026-12-21 11:28 UTC
 # Suffix domains: 1668 | Exact domains: 163
 
 [Rule]
