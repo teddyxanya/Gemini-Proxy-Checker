@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.11.1 — 2026-12-21
+- **Уборка мёртвых протоколов (`Mieru`/`Naive`):** в `e0f_sub_server.py` убран опрос `mieru/config` и `naiveproxy/subscription` из `do_sync()`, а в `/dashboard`, `/api/dashboard-status` (`extra_protocols`) и `/vpn` теперь выводятся только актуальные `AWG | TT | Hy2`.
+- **Фильтр `ss://` в `checker.py`:** plain Shadowsocks исключён из EU-выходов (`auto-1..5`), чтобы канал VPS → EU использовал только шифрованные `vless://`/`trojan://`.
+
 ## v2.11.0 — 2026-12-21
 - **Удалены устаревшие проверки Gemini Web/API и группы `GEMINI`/`GEMINI2`:**
   - Из `shadowrocket.conf` удалены группы `GEMINI`, `GEMINI2` и ссылки на них из `PROXY`.

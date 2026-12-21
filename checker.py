@@ -321,6 +321,8 @@ def update_xray_client_config(
         if is_excluded_node(uri, tag):
             continue
         parsed_uri = urllib.parse.urlparse(uri)
+        if parsed_uri.scheme.lower() not in ("vless", "trojan"):
+            continue
         _, outbounds = parse_node_xray(uri)
         if not outbounds:
             continue
@@ -431,6 +433,8 @@ def main() -> int:
     raw_nodes = fetch_subscription(sub_url)
     candidates: list[tuple[str, str, list]] = []
     for uri in raw_nodes:
+        if urllib.parse.urlparse(uri).scheme.lower() not in ("vless", "trojan"):
+            continue
         tag, outbounds = parse_node_xray(uri)
         if not tag or not outbounds:
             continue

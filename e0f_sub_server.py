@@ -744,8 +744,9 @@ def get_vpn_stack_status(force: bool = False) -> Dict[str, Any]:
         })
 
     extra_counts = {
-        k: len(shared_proto_cache.get(k, ([], []))[0])
-        for k in ("mieru", "tt", "hy2", "naive")
+        "awg": max((p["awg_count"] for p in profile_list), default=0),
+        "tt": len(shared_proto_cache.get("tt", ([], []))[0]),
+        "hy2": len(shared_proto_cache.get("hy2", ([], []))[0]),
     }
 
     data = {
@@ -1145,7 +1146,7 @@ async function loadStatus(force=false){
     setDot("wdDot", d.watchdog.last_ok);
     document.getElementById("wdVal").textContent = d.watchdog.last_ok === true ? "OK" : d.watchdog.last_ok === false ? "Сбой" : "Ожидание";
     const ex = d.extra_protocols || {};
-    document.getElementById("extraMeta").textContent = "TT: " + (ex.tt||0) + " | Hy2: " + (ex.hy2||0) + " | Mieru: " + (ex.mieru||0) + " | Naive: " + (ex.naive||0);
+    document.getElementById("extraMeta").textContent = "AWG: " + (ex.awg||0) + " | TT: " + (ex.tt||0) + " | Hy2: " + (ex.hy2||0);
     const rp = d.relay_protocols || [];
     window.__relayLinks = {};
     rp.forEach((x, i) => { window.__relayLinks[i] = x.uri; });
@@ -1709,15 +1710,13 @@ def do_sync() -> dict:
             if not s.get('unavailable', False) and str(s['id']) not in ('105', '61')
         ]
 
-        # 2. Shared protocols (with slight delays to respect e0f rate limiter)
-        time.sleep(1.0)
-        mieru_uris, mieru_servers, mieru_ok = fetch_mieru_nodes(headers)
+        # 2. Active shared protocols (Mieru/Naive polling removed — obsolete)
+        mieru_uris, mieru_servers = [], []
+        naive_uris, naive_servers = [], []
         time.sleep(1.0)
         tt_uris, tt_servers, tt_ok = fetch_trusttunnel_nodes(headers)
         time.sleep(1.0)
         hy2_uris, hy2_servers, hy2_ok = fetch_hysteria2_nodes(headers)
-        time.sleep(1.0)
-        naive_uris, naive_servers, naive_ok = fetch_naive_nodes(headers)
 
         # 3. Process each profile from profiles.json
         profiles = load_profiles()
@@ -1740,7 +1739,7 @@ def do_sync() -> dict:
                     uri = (env_vars.get(k) or os.getenv(k) or "").strip()
                     if uri:
                         transit_nodes.append(uri)
-            combined_uris = transit_nodes + awg_uris + mieru_uris + tt_uris + hy2_uris + naive_uris
+            combined_uris = transit_nodes + awg_uris + tt_uris + hy2_uris
             sub_b64 = base64.b64encode("\n".join(combined_uris).encode('utf-8')).decode('ascii')
 
             p_cache_file = BASE_DIR / f"sub_cache_{p_name}.txt"
@@ -1757,7 +1756,7 @@ def do_sync() -> dict:
             }
 
             report_details.append(
-                f"👤 <b>{p_name}</b>: {len(awg_uris)} AWG + {len(mieru_uris)} Mieru + {len(tt_uris)} TT + {len(hy2_uris)} Hy2 + {len(naive_uris)} Naive" + (f" + {len(transit_nodes)} Relay" if transit_nodes else "") + f" = <b>{len(combined_uris)} узлов</b>"
+                f"👤 <b>{p_name}</b>: {len(awg_uris)} AWG + {len(tt_uris)} TT + {len(hy2_uris)} Hy2" + (f" + {len(transit_nodes)} Relay" if transit_nodes else "") + f" = <b>{len(combined_uris)} узлов</b>"
             )
 
         # Maintain backward compatible default cache
@@ -1991,7 +1990,7 @@ def execute_proxy_command(cmd: str, args: list, sender_user_id: str = "", chat_i
             f"{eu_icon} <b>EU Exit:</b> {st['eu_exit'].get('country') or '?'} {st['eu_exit'].get('city') or ''}".strip(),
             f"   TG API: {tg_lat if tg_lat is not None else '—'} ms | Google TLS: {gg_ok} | auto-нод: {st['auto_nodes']['count']}",
             f"🎯 <b>Smart DNS кэш:</b> {st['smartdns']['cached_count']} узлов ({', '.join(st['smartdns']['regions']) or '—'})",
-            f"📦 <b>Доп. протоколы:</b> TT={st['extra_protocols']['tt']}, Hy2={st['extra_protocols']['hy2']}, Mieru={st['extra_protocols']['mieru']}, Naive={st['extra_protocols']['naive']}",
+            f"📦 <b>Доп. протоколы:</b> AWG={st['extra_protocols']['awg']}, TT={st['extra_protocols']['tt']}, Hy2={st['extra_protocols']['hy2']}",
             "\n🌐 Дашборд: <code>/dashboard?token=&lt;SUB_TOKEN&gt;</code>",
         ]
         return {"handled": True, "text": "\n".join(lines)}
