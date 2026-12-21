@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.7.0 — 2026-12-21
+- **Устойчивый к РКН/ТСПУ DNS в `shadowrocket.conf`:** основной `dns-server` переключён на `https://common.dot.dns.yandex.net/dns-query, 77.88.8.8` (вместо напрямую блокируемых `dns.google`/`1.1.1.1`/`8.8.8.8`), `fallback-dns-server` — на `https://dns.google/dns-query#proxy, https://cloudflare-dns.com/dns-query#proxy, system`, включён `dns-direct-fallback-proxy = true` (`dns-direct-system = false` сохранён для корректного `GEOIP,RU,DIRECT`).
+- **Bootstrap в `[Host]`:** добавлены статические записи `common.dot.dns.yandex.net = 77.88.8.8`, `dns.google = 8.8.8.8`, `cloudflare-dns.com = 1.1.1.1` для исключения DNS deadlock.
+- В `README.md` добавлена рекомендация использовать узел `Russia` DoH из `e0f.cx` в `smartdns.sgmodule` в условиях ТСПУ (и упомянут вариант с self-hosted DoH).
+
 ## v2.6.1 — 2026-12-20
 - **Устранены утечки shared CDN / аналитики / широких Google-доменов:** из `scripts/build_smartdns_hosts.py` исключены `challenges.cloudflare.com`, `static.cloudflareinsights.com`, `intercom.io`, `intercomcdn.com`, `segment.io`, `browser-intake-datadoghq.com`, `http-intake.logs.us5.datadoghq.com`, `self.events.data.microsoft.com`, `location.microsoft.com`, `firebaseinstallations.googleapis.com`, `trustedanalytics.com`, `trustedanalytics.net`, `snap-telemetry.io`, `suggestqueries.google.com`, `apis.google.com`, `clients6.google.com`, `lookerstudio.google.com` (AI-специфичные `gateway.ai.cloudflare.com` и `openai.com.cdn.cloudflare.net` сохранены).
 - **Дополнены недостающие точные домены `e0f.cx`:** добавлены `fonts.googleapis.com`, `fonts.gstatic.com`, `ogs.google.com`, `psn.net`. Намеренно не добавлялись `www.gstatic.com` (используется `generate_204`) и `lh3–lh5.googleusercontent.com` (общие с Photos/Drive/Gmail).

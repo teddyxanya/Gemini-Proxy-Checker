@@ -297,14 +297,14 @@ sudo systemctl enable --now e0f-sub
 
 ## 🎯 Настройка Smart DNS (только для сервисов e0f.cx)
 
-Начиная с **v2.6.0**, базовый `shadowrocket.conf` полностью очищен от правил `DIRECT` для Smart DNS / Google AI и использует **чистый DNS по умолчанию** (`dns-server = https://dns.google/dns-query, https://1.1.1.1/dns-query, 8.8.8.8, 1.1.1.1`).
+Начиная с **v2.7.0**, базовый `shadowrocket.conf` полностью очищен от правил `DIRECT` для Smart DNS / Google AI и использует устойчивый к ТСПУ DNS (`dns-server = https://common.dot.dns.yandex.net/dns-query, 77.88.8.8`, резерв — зарубежный DoH через `#proxy` и `system`, `dns-direct-fallback-proxy = true`).
 
 ### Вариант 1 (рекомендуемый для частой смены Smart DNS): Модуль Shadowrocket (`smartdns.sgmodule`)
 1. Импортируйте в Shadowrocket (**Модули → + → из URL**):
    ```text
    https://raw.githubusercontent.com/teddyxanya/Gemini-Proxy-Checker/main/smartdns.sgmodule
    ```
-2. Откройте настройки модуля → в единственном поле **`SmartDNS`** вставьте ваш персональный DoH URL (`https://...`) или обычный IP (без запятых).
+2. Откройте настройки модуля → в единственном поле **`SmartDNS`** вставьте ваш персональный DoH URL (`https://...`) или обычный IP (без запятых). В условиях активной фильтрации ТСПУ рекомендуется выбирать узел **`Russia`** DoH от `e0f.cx` (нехостинговый RU IP). Если Yandex DoH когда-нибудь начнут блокировать, резервным вариантом остаётся self-hosted DoH-прокси на вашем VPS.
 3. Включайте/выключайте модуль одним тумблером:
    - **ON:** все 7 категорий `e0f.cx` (`ai`, `dev`, `files`, `gaming`, `other`, `payments`, `streaming`) идут `DIRECT` через ваш Smart DNS.
    - **OFF:** все эти сервисы безопасно идут через `PROXY` на чистом DNS.
@@ -332,6 +332,9 @@ python3 scripts/build_smartdns_hosts.py --server <IP_OR_DOH_URL> --output doheof
 ## 📝 История изменений (Changelog)
 
 Актуальный журнал изменений вынесен в [`CHANGELOG.md`](CHANGELOG.md).
+
+### v2.7.0 (2026-12-21)
+* Переключён DNS в `shadowrocket.conf` на схему, устойчивую к ТСПУ (`https://common.dot.dns.yandex.net/dns-query, 77.88.8.8`, fallback `#proxy` + `system`, `dns-direct-fallback-proxy = true`) и добавлены bootstrap-записи `[Host]` для DoH-хостов.
 
 ### v2.6.0 (2026-12-20)
 * Добавлен переключаемый модуль Shadowrocket `smartdns.sgmodule` с полем `#!arguments=SmartDNS:...` (`{{{SmartDNS}}}`).
