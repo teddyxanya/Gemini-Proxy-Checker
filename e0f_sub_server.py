@@ -1711,8 +1711,8 @@ def do_sync() -> dict:
         ]
 
         # 2. Active shared protocols (Mieru/Naive polling removed — obsolete)
-        mieru_uris, mieru_servers = [], []
-        naive_uris, naive_servers = [], []
+        mieru_uris, mieru_servers, mieru_ok = [], [], False
+        naive_uris, naive_servers, naive_ok = [], [], False
         time.sleep(1.0)
         tt_uris, tt_servers, tt_ok = fetch_trusttunnel_nodes(headers)
         time.sleep(1.0)
