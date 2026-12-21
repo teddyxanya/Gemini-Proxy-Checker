@@ -1,0 +1,15 @@
+[Unit]
+Description=e0f.cx Private AWG Subscription Daemon & VPN Dashboard
+After=network-online.target xray.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/gemini-proxy-checker
+ExecStart=/opt/gemini-proxy-checker/venv/bin/python3 /opt/gemini-proxy-checker/e0f_sub_server.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

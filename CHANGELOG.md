@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.8.0 — 2026-12-21
+- **Единый веб-дашборд (`/dashboard`):** добавлены token-gated эндпоинты `GET /dashboard`, `GET /api/dashboard-status` и `POST /api/action` (dark responsive UI без внешних CDN — работает под ТСПУ; карточки `SPB Relay`, `EU Cascade Exit`, `e0f.cx Smart DNS`, `Profiles`, `Доп. протоколы` + кнопки `Перепроверить EU-ноды`, `Заменить все доп. протоколы`, `Перезапустить SPB Relay`, `Перезапустить Docker Xray`; токены в DOM не рендерятся).
+- **Безопасная ротация протоколов (`rotate_all_extra_protocols`):** защищена `threading.Lock`, проверяет ответ `wireguard/configs?scope=portal` перед удалением/пересозданием AWG, обновляет доп. протоколы и Smart DNS кэш, шлёт отчёт в Telegram.
+- **Telegram-бот:** добавлены команды `/vpn` (живой статус каскада), `/rotate_protocols` (только владелец) и `/check_nodes` (только владелец); обновлены `/start` и `/help`.
+- **Фоновый watchdog (`vpn_watchdog_worker`):** каждые 5 минут проверяет `xray.service` и EU-выход через `127.0.0.1:1080`, один раз перезапускает упавший `xray.service`, отправляет Telegram-алерты с cooldown 30 минут и уведомление о восстановлении.
+- **`shadowrocket.conf`:** `🇷🇺 SPB Relay (VLESS)` добавлен в `PROXY` как fallback после `AUTO-SPEED,AUTO-STABILITY` (`AUTO-SPEED` оставлен только для зарубежных узлов).
+- **Набор миграции VPS за 10 минут (`deploy/`):** добавлены `xray-relay.config.template.json`, `e0f-sub.service.template`, `bootstrap-vps.sh` и русская инструкция `MIGRATION.md`.
+
 ## v2.7.0 — 2026-12-21
 - **Устойчивый к РКН/ТСПУ DNS в `shadowrocket.conf`:** основной `dns-server` переключён на `https://common.dot.dns.yandex.net/dns-query, 77.88.8.8` (вместо напрямую блокируемых `dns.google`/`1.1.1.1`/`8.8.8.8`), `fallback-dns-server` — на `https://dns.google/dns-query#proxy, https://cloudflare-dns.com/dns-query#proxy, system`, включён `dns-direct-fallback-proxy = true` (`dns-direct-system = false` сохранён для корректного `GEOIP,RU,DIRECT`).
 - **Bootstrap в `[Host]`:** добавлены статические записи `common.dot.dns.yandex.net = 77.88.8.8`, `dns.google = 8.8.8.8`, `cloudflare-dns.com = 1.1.1.1` для исключения DNS deadlock.

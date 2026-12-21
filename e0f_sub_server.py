@@ -407,6 +407,516 @@ def build_self_update_url(headers: Any, path: str, query: str) -> str:
     return f"{base}{path}?{query}" if query else f"{base}{path}"
 
 
+VPN_STATUS_CACHE_TTL_SEC = 30
+_vpn_status_lock = threading.Lock()
+_vpn_status_cache: Dict[str, Any] = {"fetched_at": 0.0, "data": None}
+_rotate_lock = threading.Lock()
+_watchdog_state: Dict[str, Any] = {
+    "last_check_at": 0.0,
+    "last_ok": None,
+    "last_reason": "",
+    "failing": False,
+    "last_alert_at": 0.0,
+}
+
+
+def _run_cmd_short(cmd: List[str], timeout: int = 8) -> tuple:
+    import subprocess
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return res.returncode, (res.stdout or "").strip(), (res.stderr or "").strip()
+    except Exception as exc:
+        return -1, "", str(exc)
+
+
+def get_vpn_stack_status(force: bool = False) -> Dict[str, Any]:
+    """Collect live VPN cascade health with 30s in-memory cache (no secrets exposed)."""
+    now = time.time()
+    with _vpn_status_lock:
+        if (
+            not force
+            and _vpn_status_cache["data"] is not None
+            and (now - _vpn_status_cache["fetched_at"]) < VPN_STATUS_CACHE_TTL_SEC
+        ):
+            return dict(_vpn_status_cache["data"])
+
+    # 1. Service states
+    rc_relay, out_relay, _ = _run_cmd_short(["systemctl", "is-active", "xray.service"])
+    relay_status = out_relay if rc_relay == 0 and out_relay else (out_relay or "unknown")
+
+    rc_docker, out_docker, _ = _run_cmd_short(["docker", "inspect", "-f", "{{.State.Status}}", "xray"])
+    docker_status = out_docker if rc_docker == 0 and out_docker else (out_docker or "unknown")
+
+    # 2. Outbound auto-* tags from Docker xray config (tags only, zero secrets)
+    auto_nodes: List[str] = []
+    docker_cfg_path = Path("/root/xray/config.json")
+    if docker_cfg_path.exists():
+        try:
+            d_cfg = json.loads(docker_cfg_path.read_text(encoding="utf-8"))
+            for ob in d_cfg.get("outbounds", []):
+                tag = str(ob.get("tag") or "")
+                if tag.startswith("auto-"):
+                    auto_nodes.append(tag)
+        except Exception as exc:
+            logger.warning(f"Failed reading docker xray outbound tags: {exc}")
+
+    # 3. Probe local EU cascade proxy (127.0.0.1:1080)
+    proxies = {"http": "http://127.0.0.1:1080", "https": "http://127.0.0.1:1080"}
+    eu_exit: Dict[str, Any] = {"ok": False, "country": "", "city": "", "org": "", "latency_ms": None}
+    t0 = time.monotonic()
+    try:
+        r_ip = requests.get("https://ipinfo.io/json", proxies=proxies, timeout=8)
+        eu_exit["latency_ms"] = int((time.monotonic() - t0) * 1000)
+        if r_ip.status_code == 200:
+            info = r_ip.json()
+            eu_exit["ok"] = True
+            eu_exit["country"] = str(info.get("country") or "")
+            eu_exit["city"] = str(info.get("city") or "")
+            eu_exit["org"] = str(info.get("org") or "")
+    except Exception as exc:
+        eu_exit["error"] = type(exc).__name__
+
+    tg_probe: Dict[str, Any] = {"ok": False, "status": None, "latency_ms": None}
+    t1 = time.monotonic()
+    try:
+        r_tg = requests.get("https://api.telegram.org", proxies=proxies, timeout=8)
+        tg_probe["latency_ms"] = int((time.monotonic() - t1) * 1000)
+        tg_probe["status"] = r_tg.status_code
+        tg_probe["ok"] = 200 <= r_tg.status_code < 500
+    except Exception as exc:
+        tg_probe["error"] = type(exc).__name__
+
+    google_probe: Dict[str, Any] = {"ok": False, "status": None, "latency_ms": None}
+    t2 = time.monotonic()
+    try:
+        r_gg = requests.get("https://oauthaccountmanager.googleapis.com", proxies=proxies, timeout=8)
+        google_probe["latency_ms"] = int((time.monotonic() - t2) * 1000)
+        google_probe["status"] = r_gg.status_code
+        google_probe["ok"] = 200 <= r_gg.status_code < 500
+    except Exception as exc:
+        google_probe["error"] = type(exc).__name__
+
+    # 4. Smart DNS cache summary (no personal URLs/IPs)
+    with _smartdns_cache_lock:
+        sdns_servers = list(_smartdns_cache.get("servers", []))
+        sdns_fetched_at = float(_smartdns_cache.get("fetched_at", 0.0))
+    sdns_regions = [str(s.get("region") or "") for s in sdns_servers if isinstance(s, dict) and s.get("region")]
+
+    # 5. Profiles & extra protocol counts (NO tokens!)
+    profiles = load_profiles()
+    profile_list = []
+    for p in profiles.values():
+        if not isinstance(p, dict):
+            continue
+        p_info = profile_cache.get(p.get("sub_token", ""), {})
+        profile_list.append({
+            "name": str(p.get("name") or ""),
+            "total_nodes": int(p_info.get("total_count", 0)),
+            "awg_count": int(p_info.get("awg_count", 0)),
+        })
+
+    extra_counts = {
+        k: len(shared_proto_cache.get(k, ([], []))[0])
+        for k in ("mieru", "tt", "hy2", "naive")
+    }
+
+    data = {
+        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(now)),
+        "relay": {"service": "xray.service", "status": relay_status, "ok": relay_status == "active"},
+        "docker_xray": {"container": "xray", "status": docker_status, "ok": docker_status == "running"},
+        "eu_exit": eu_exit,
+        "auto_nodes": {"count": len(auto_nodes), "tags": auto_nodes},
+        "probes": {"telegram": tg_probe, "google_oauth": google_probe},
+        "smartdns": {
+            "cached_count": len(sdns_servers),
+            "regions": sdns_regions,
+            "fetched_at": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(sdns_fetched_at)) if sdns_fetched_at else "",
+        },
+        "profiles": profile_list,
+        "extra_protocols": extra_counts,
+        "rotating": _rotate_lock.locked(),
+        "last_sync_at": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(last_sync_time)) if last_sync_time else "",
+        "watchdog": {
+            "last_ok": _watchdog_state["last_ok"],
+            "last_reason": _watchdog_state["last_reason"],
+            "last_check_at": (
+                time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(_watchdog_state["last_check_at"]))
+                if _watchdog_state["last_check_at"] else ""
+            ),
+        },
+    }
+    with _vpn_status_lock:
+        _vpn_status_cache["fetched_at"] = now
+        _vpn_status_cache["data"] = data
+    return dict(data)
+
+
+def rotate_all_extra_protocols(trigger: str = "web") -> Dict[str, Any]:
+    """Safely rotate AWG configs and refresh extra protocol + Smart DNS caches."""
+    if not _rotate_lock.acquire(blocking=False):
+        return {
+            "ok": False,
+            "busy": True,
+            "trigger": trigger,
+            "message": "Ротация протоколов уже выполняется. Подождите завершения.",
+        }
+
+    try:
+        env_vars = load_env()
+        token = env_vars.get("EOF_TOKEN") or env_vars.get("PROFILE_1_EOF_TOKEN") or ""
+        if not token:
+            token = auto_login_e0f() or ""
+        if not token:
+            return {"ok": False, "trigger": trigger, "message": "Нет EOF_TOKEN для доступа к e0f.cx API."}
+
+        headers = {"Authorization": f"Bearer {token}"}
+        r_cfg = fetch_api_with_retry("wireguard/configs?scope=portal", headers=headers, max_retries=3, timeout=30)
+        if r_cfg is None or r_cfg.status_code == 401:
+            refreshed = auto_login_e0f()
+            if refreshed:
+                token = refreshed
+                headers = {"Authorization": f"Bearer {token}"}
+                r_cfg = fetch_api_with_retry("wireguard/configs?scope=portal", headers=headers, max_retries=3, timeout=30)
+
+        if r_cfg is None or r_cfg.status_code != 200:
+            code = getattr(r_cfg, "status_code", "ERR")
+            return {
+                "ok": False,
+                "trigger": trigger,
+                "message": f"Отменено: e0f.cx wireguard/configs?scope=portal вернул HTTP {code} (ничего не удалено).",
+            }
+
+        try:
+            existing_cfgs = r_cfg.json()
+        except Exception:
+            return {
+                "ok": False,
+                "trigger": trigger,
+                "message": "Отменено: некорректный JSON от wireguard/configs?scope=portal (ничего не удалено).",
+            }
+
+        if not isinstance(existing_cfgs, list):
+            return {
+                "ok": False,
+                "trigger": trigger,
+                "message": "Отменено: неожиданный формат списка AWG конфигов (ничего не удалено).",
+            }
+
+        deleted_awg = 0
+        for item in existing_cfgs:
+            if not isinstance(item, dict):
+                continue
+            cid = item.get("id")
+            if not cid:
+                continue
+            try:
+                rd = requests.delete(f"{API_BASE}/wireguard/configs/{cid}", headers=headers, timeout=15)
+                if rd.status_code in (200, 204):
+                    deleted_awg += 1
+            except Exception as exc:
+                logger.warning(f"Failed deleting AWG config id={cid}: {exc}")
+
+        # Refresh Smart DNS cache (force=True) and run do_sync() to recreate AWG + refresh extra protocols
+        with _smartdns_cache_lock:
+            _smartdns_cache["fetched_at"] = 0.0
+        sdns_servers = fetch_e0f_smartdns_servers(force_refresh=True)
+        sync_res = do_sync()
+
+        with _vpn_status_lock:
+            _vpn_status_cache["fetched_at"] = 0.0
+
+        prof_summary = [
+            f"{p.get('name', '?')}: {p.get('nodes', 0)}"
+            for p in (sync_res.get("profiles") or [])
+            if isinstance(p, dict)
+        ]
+        msg = (
+            f"Ротация протоколов ({trigger}) завершена: "
+            f"удалено AWG={deleted_awg}, обновлены профили [{', '.join(prof_summary)}], "
+            f"Smart DNS узлов={len(sdns_servers)}."
+        )
+        bot_token = env_vars.get("TELEGRAM_BOT_TOKEN") or ""
+        chat_id = env_vars.get("TELEGRAM_CHAT_ID") or env_vars.get("TELEGRAM_OWNER_ID") or ""
+        if bot_token and chat_id:
+            send_telegram_alert(bot_token, chat_id, f"♻️ <b>{msg}</b>")
+
+        return {
+            "ok": True,
+            "trigger": trigger,
+            "deleted_awg": deleted_awg,
+            "refreshed_profiles": sync_res.get("profiles") or [],
+            "smartdns_servers": len(sdns_servers),
+            "message": msg,
+        }
+    except Exception as exc:
+        logger.exception(f"Error in rotate_all_extra_protocols: {exc}")
+        return {"ok": False, "trigger": trigger, "message": f"Ошибка ротации: {exc}"}
+    finally:
+        _rotate_lock.release()
+
+
+def execute_vpn_action(action: str, trigger: str = "web") -> Dict[str, Any]:
+    """Execute dashboard/control action safely."""
+    import subprocess
+    act = (action or "").strip().lower()
+    if act == "check_nodes":
+        run_script = BASE_DIR / "run.sh"
+        if not run_script.exists():
+            return {"ok": False, "action": act, "message": "Скрипт run.sh не найден."}
+        subprocess.Popen(["bash", str(run_script)], cwd=str(BASE_DIR))
+        return {"ok": True, "action": act, "message": "Запущена перепроверка EU-нод (run.sh) в фоне."}
+
+    if act == "rotate_protocols":
+        if _rotate_lock.locked():
+            return {"ok": False, "busy": True, "action": act, "message": "Ротация уже выполняется."}
+        threading.Thread(target=rotate_all_extra_protocols, args=(trigger,), daemon=True).start()
+        return {"ok": True, "action": act, "message": "Ротация AWG и доп. протоколов запущена в фоне. Отчёт придёт в Telegram."}
+
+    if act == "restart_relay":
+        rc, _, err = _run_cmd_short(["systemctl", "restart", "xray.service"], timeout=15)
+        with _vpn_status_lock:
+            _vpn_status_cache["fetched_at"] = 0.0
+        if rc == 0:
+            return {"ok": True, "action": act, "message": "SPB Relay (xray.service) перезапущен."}
+        return {"ok": False, "action": act, "message": f"Ошибка перезапуска xray.service: {err}"}
+
+    if act == "restart_xray":
+        rc, _, err = _run_cmd_short(["docker", "restart", "xray"], timeout=20)
+        with _vpn_status_lock:
+            _vpn_status_cache["fetched_at"] = 0.0
+        if rc == 0:
+            return {"ok": True, "action": act, "message": "Контейнер Docker xray перезапущен."}
+        return {"ok": False, "action": act, "message": f"Ошибка перезапуска docker xray: {err}"}
+
+    return {"ok": False, "action": act, "message": f"Неизвестное действие: {act}"}
+
+
+def vpn_watchdog_worker(interval_seconds: int = 300):
+    """Monitor xray.service + EU cascade egress every 5 min with 30-min alert cooldown."""
+    logger.info(f"VPN watchdog worker started (interval: {interval_seconds}s).")
+    cooldown_sec = 1800
+    time.sleep(30)
+    while True:
+        try:
+            st = get_vpn_stack_status(force=True)
+            relay_ok = bool(st["relay"]["ok"])
+            eu_ok = bool(st["eu_exit"]["ok"])
+            country = str(st["eu_exit"].get("country") or "")
+            tg_ok = bool(st["probes"]["telegram"]["ok"])
+
+            restarted_relay = False
+            if not relay_ok:
+                logger.warning("Watchdog: xray.service is not active, attempting one restart...")
+                rc, _, _ = _run_cmd_short(["systemctl", "restart", "xray.service"], timeout=15)
+                restarted_relay = (rc == 0)
+                time.sleep(3)
+                st = get_vpn_stack_status(force=True)
+                relay_ok = bool(st["relay"]["ok"])
+                eu_ok = bool(st["eu_exit"]["ok"])
+                country = str(st["eu_exit"].get("country") or "")
+                tg_ok = bool(st["probes"]["telegram"]["ok"])
+
+            reasons = []
+            if not relay_ok:
+                reasons.append(f"xray.service={st['relay']['status']}")
+            if not eu_ok:
+                reasons.append("EU proxy (127.0.0.1:1080) недоступен")
+            elif country.upper() == "RU":
+                reasons.append("EU-выход откатился на RU IP!")
+            if not tg_ok:
+                reasons.append("api.telegram.org недоступен через 127.0.0.1:1080")
+
+            now = time.time()
+            is_healthy = len(reasons) == 0
+            reason_text = "; ".join(reasons)
+            _watchdog_state["last_check_at"] = now
+            _watchdog_state["last_ok"] = is_healthy
+            _watchdog_state["last_reason"] = reason_text
+
+            env_vars = load_env()
+            bot_token = env_vars.get("TELEGRAM_BOT_TOKEN") or ""
+            chat_id = env_vars.get("TELEGRAM_CHAT_ID") or env_vars.get("TELEGRAM_OWNER_ID") or ""
+
+            if not is_healthy:
+                if (not _watchdog_state["failing"]) or (now - _watchdog_state["last_alert_at"] >= cooldown_sec):
+                    note = "\n↻ Попытка автоперезапуска xray.service выполнена." if restarted_relay else ""
+                    if bot_token and chat_id:
+                        send_telegram_alert(
+                            bot_token,
+                            chat_id,
+                            f"🚨 <b>VPN Watchdog: сбой каскада</b>\n{reason_text}{note}",
+                        )
+                    _watchdog_state["last_alert_at"] = now
+                _watchdog_state["failing"] = True
+            else:
+                if _watchdog_state["failing"]:
+                    if bot_token and chat_id:
+                        city = st["eu_exit"].get("city") or ""
+                        lat = st["probes"]["telegram"].get("latency_ms")
+                        send_telegram_alert(
+                            bot_token,
+                            chat_id,
+                            f"✅ <b>VPN Watchdog: восстановлено</b>\n"
+                            f"SPB Relay: active | EU exit: {country} ({city}) | TG: {lat} ms",
+                        )
+                _watchdog_state["failing"] = False
+        except Exception as exc:
+            logger.error(f"Watchdog loop error: {exc}")
+        time.sleep(interval_seconds)
+
+
+def build_dashboard_html() -> str:
+    """Self-contained dark responsive VPN dashboard HTML (zero external CDNs)."""
+    return """<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VPN Cascade Dashboard</title>
+<style>
+  :root{--bg:#0d1117;--card:#161b22;--border:#30363d;--text:#e6edf3;--muted:#8b949e;--ok:#3fb950;--bad:#f85149;--warn:#d29922;--btn:#21262d;--accent:#2f81f7}
+  *{box-sizing:border-box}
+  body{margin:0;padding:20px;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.45}
+  .wrap{max-width:980px;margin:0 auto}
+  header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px}
+  h1{margin:0;font-size:20px}
+  .sub{color:var(--muted);font-size:13px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:18px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px}
+  .label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px}
+  .val{font-size:18px;font-weight:600;margin-bottom:6px;display:flex;align-items:center;gap:8px}
+  .dot{width:10px;height:10px;border-radius:50%;display:inline-block;background:var(--warn)}
+  .dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}
+  .meta{font-size:13px;color:var(--muted)}
+  .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
+  button{background:var(--btn);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:10px 14px;font-size:14px;cursor:pointer;transition:.15s}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:not-allowed}
+  button.primary{background:#1f6feb;border-color:#388bfd}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--border)}
+  th{color:var(--muted);font-weight:500}
+  .toast{position:fixed;bottom:20px;right:20px;background:var(--card);border:1px solid var(--accent);border-radius:10px;padding:12px 16px;max-width:360px;font-size:14px;display:none;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>VPN Cascade Dashboard</h1>
+      <div class="sub" id="updated">Загрузка...</div>
+    </div>
+    <button onclick="loadStatus(true)">Обновить</button>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <div class="label">SPB Relay (xray.service)</div>
+      <div class="val"><span class="dot" id="relayDot"></span><span id="relayVal">—</span></div>
+      <div class="meta" id="dockerMeta">Docker xray: —</div>
+    </div>
+    <div class="card">
+      <div class="label">EU Cascade Exit (127.0.0.1:1080)</div>
+      <div class="val"><span class="dot" id="euDot"></span><span id="euVal">—</span></div>
+      <div class="meta" id="euMeta">—</div>
+    </div>
+    <div class="card">
+      <div class="label">e0f.cx Smart DNS</div>
+      <div class="val"><span class="dot" id="sdnsDot"></span><span id="sdnsVal">—</span></div>
+      <div class="meta" id="sdnsMeta">—</div>
+    </div>
+    <div class="card">
+      <div class="label">Доп. протоколы / Watchdog</div>
+      <div class="val"><span class="dot" id="wdDot"></span><span id="wdVal">—</span></div>
+      <div class="meta" id="extraMeta">—</div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:18px">
+    <div class="label">Управление</div>
+    <div class="actions">
+      <button class="primary" onclick="doAction('check_nodes','Перепроверить EU-ноды (run.sh)?')">Перепроверить EU-ноды</button>
+      <button onclick="doAction('rotate_protocols','Заменить все AWG и обновить доп. протоколы?')">Заменить все доп. протоколы</button>
+      <button onclick="doAction('restart_relay','Перезапустить SPB Relay (xray.service)?')">Перезапустить SPB Relay</button>
+      <button onclick="doAction('restart_xray','Перезапустить Docker Xray?')">Перезапустить Docker Xray</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">Профили подписок</div>
+    <table>
+      <thead><tr><th>Профиль</th><th>Всего узлов</th><th>AWG</th></tr></thead>
+      <tbody id="profilesBody"><tr><td colspan="3" class="meta">—</td></tr></tbody>
+    </table>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+const params = new URLSearchParams(window.location.search);
+const token = params.get("token") || "";
+function toast(msg, ok=true){
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.style.borderColor = ok ? "#3fb950" : "#f85149";
+  el.style.display = "block";
+  clearTimeout(window.__t);
+  window.__t = setTimeout(()=>{el.style.display="none";}, 5000);
+}
+function setDot(id, ok){
+  const el = document.getElementById(id);
+  el.className = "dot " + (ok === true ? "ok" : ok === false ? "bad" : "");
+}
+async function loadStatus(force=false){
+  try{
+    const u = "/api/dashboard-status?token=" + encodeURIComponent(token) + (force ? "&force=1" : "");
+    const r = await fetch(u, {cache:"no-store"});
+    if(!r.ok){ toast("Ошибка статуса: HTTP " + r.status, false); return; }
+    const d = await r.json();
+    document.getElementById("updated").textContent = "Обновлено: " + d.updated_at + (d.last_sync_at ? " | Синк e0f: " + d.last_sync_at : "");
+    setDot("relayDot", d.relay.ok);
+    document.getElementById("relayVal").textContent = d.relay.status;
+    document.getElementById("dockerMeta").textContent = "Docker xray: " + d.docker_xray.status + " | auto-нод: " + d.auto_nodes.count;
+    const euOk = d.eu_exit.ok && d.eu_exit.country !== "RU";
+    setDot("euDot", euOk);
+    document.getElementById("euVal").textContent = d.eu_exit.ok ? (d.eu_exit.country + " " + d.eu_exit.city) : "Недоступен";
+    document.getElementById("euMeta").textContent = "TG: " + (d.probes.telegram.latency_ms ?? "—") + " ms | Google TLS: " + (d.probes.google_oauth.ok ? "OK" : "ERR") + (d.eu_exit.org ? " | " + d.eu_exit.org : "");
+    setDot("sdnsDot", d.smartdns.cached_count > 0);
+    document.getElementById("sdnsVal").textContent = d.smartdns.cached_count + " узлов";
+    document.getElementById("sdnsMeta").textContent = d.smartdns.regions.length ? d.smartdns.regions.join(", ") : "Кэш пуст";
+    setDot("wdDot", d.watchdog.last_ok);
+    document.getElementById("wdVal").textContent = d.watchdog.last_ok === true ? "OK" : d.watchdog.last_ok === false ? "Сбой" : "Ожидание";
+    const ex = d.extra_protocols || {};
+    document.getElementById("extraMeta").textContent = "TT: " + (ex.tt||0) + " | Hy2: " + (ex.hy2||0) + " | Mieru: " + (ex.mieru||0) + " | Naive: " + (ex.naive||0);
+    const tb = document.getElementById("profilesBody");
+    tb.innerHTML = (d.profiles || []).map(p => "<tr><td>" + p.name.replace(/[<>&]/g,"") + "</td><td>" + p.total_nodes + "</td><td>" + p.awg_count + "</td></tr>").join("") || "<tr><td colspan='3' class='meta'>Нет профилей</td></tr>";
+  }catch(e){
+    toast("Сбой запроса статуса: " + e.message, false);
+  }
+}
+async function doAction(action, confirmText){
+  if(!confirm(confirmText)) return;
+  try{
+    const r = await fetch("/api/action?token=" + encodeURIComponent(token), {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({action}),
+      cache: "no-store"
+    });
+    const d = await r.json().catch(()=>({message:"HTTP " + r.status}));
+    toast(d.message || ("HTTP " + r.status), Boolean(d.ok));
+    setTimeout(()=>loadStatus(true), 2000);
+  }catch(e){
+    toast("Ошибка действия: " + e.message, false);
+  }
+}
+loadStatus(false);
+setInterval(()=>loadStatus(false), 30000);
+</script>
+</body>
+</html>
+"""
+
+
 def load_profiles() -> dict:
     """Loads profiles from JSON, initializes default profile 'Xan' if empty"""
     if PROFILES_FILE.exists():
@@ -1185,12 +1695,49 @@ def execute_proxy_command(cmd: str, args: list, sender_user_id: str = "", chat_i
             "➕ <code>/newprofile &lt;имя&gt;</code> — Создать новый профиль (выделит свои AWG серверы и выдаст ссылку)\n"
             "➖ <code>/delprofile &lt;имя&gt;</code> — Удалить профиль и освободить слоты на e0f\n"
             "📋 <code>/profiles</code> — Список всех профилей и ссылки подписок\n\n"
-            "<b>Серверы и синхронизация:</b>\n"
+            "<b>VPN-каскад и синхронизация:</b>\n"
+            "🩺 <code>/vpn</code> — Живой статус SPB Relay, EU-выхода и Smart DNS\n"
             "📊 <code>/status</code> — Статус серверов и слотов\n"
             "🔄 <code>/sync</code> — Принудительно обновить серверы\n"
-            "🔎 <code>/check</code> — Тест Gemini серверов"
+            "♻️ <code>/rotate_protocols</code> — Заменить AWG и обновить доп. протоколы (владелец)\n"
+            "🔎 <code>/check_nodes</code> (<code>/check</code>) — Перепроверить EU-ноды (владелец)"
         )
         return {"handled": True, "text": help_msg}
+
+    # 1.1 /vpn
+    if cmd == "/vpn":
+        st = get_vpn_stack_status(force=True)
+        relay_icon = "✅" if st["relay"]["ok"] else "❌"
+        eu_ok = st["eu_exit"]["ok"] and st["eu_exit"].get("country") != "RU"
+        eu_icon = "✅" if eu_ok else "❌"
+        tg_lat = st["probes"]["telegram"].get("latency_ms")
+        gg_ok = "OK" if st["probes"]["google_oauth"]["ok"] else "ERR"
+        lines = [
+            "🩺 <b>Статус VPN-каскада</b>\n",
+            f"{relay_icon} <b>SPB Relay:</b> {st['relay']['status']} (Docker xray: {st['docker_xray']['status']})",
+            f"{eu_icon} <b>EU Exit:</b> {st['eu_exit'].get('country') or '?'} {st['eu_exit'].get('city') or ''}".strip(),
+            f"   TG API: {tg_lat if tg_lat is not None else '—'} ms | Google TLS: {gg_ok} | auto-нод: {st['auto_nodes']['count']}",
+            f"🎯 <b>Smart DNS кэш:</b> {st['smartdns']['cached_count']} узлов ({', '.join(st['smartdns']['regions']) or '—'})",
+            f"📦 <b>Доп. протоколы:</b> TT={st['extra_protocols']['tt']}, Hy2={st['extra_protocols']['hy2']}, Mieru={st['extra_protocols']['mieru']}, Naive={st['extra_protocols']['naive']}",
+            "\n🌐 Дашборд: <code>/dashboard?token=&lt;SUB_TOKEN&gt;</code>",
+        ]
+        return {"handled": True, "text": "\n".join(lines)}
+
+    # 1.2 /rotate_protocols (owner-only)
+    if cmd == "/rotate_protocols":
+        if owner_user_id and sender_user_id and sender_user_id != owner_user_id:
+            return {"handled": True, "text": "⛔ Команда /rotate_protocols доступна только владельцу бота."}
+        res = execute_vpn_action("rotate_protocols", trigger="telegram")
+        prefix = "♻️ " if res.get("ok") else "⚠️ "
+        return {"handled": True, "text": prefix + res.get("message", "")}
+
+    # 1.3 /check_nodes (owner-only)
+    if cmd == "/check_nodes":
+        if owner_user_id and sender_user_id and sender_user_id != owner_user_id:
+            return {"handled": True, "text": "⛔ Команда /check_nodes доступна только владельцу бота."}
+        res = execute_vpn_action("check_nodes", trigger="telegram")
+        prefix = "⏳ " if res.get("ok") else "⚠️ "
+        return {"handled": True, "text": prefix + res.get("message", "")}
 
     # 2. /newprofile or /add or /create
     if cmd in ("/newprofile", "/add", "/create"):
@@ -1698,6 +2245,42 @@ class SubscriptionHandler(BaseHTTPRequestHandler):
                 self.wfile.write(html_bytes)
             return
 
+        # 5. Token-gated Unified VPN Dashboard & status API
+        if path in ("/dashboard", "/api/dashboard-status"):
+            profiles = load_profiles()
+            valid_tokens = [p.get("sub_token") for p in profiles.values() if isinstance(p, dict) and p.get("sub_token")]
+            if not req_token or req_token not in valid_tokens:
+                body = b"403 Forbidden: Invalid subscription token.\n"
+                self.send_response(403)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if self.command != 'HEAD':
+                    self.wfile.write(body)
+                return
+
+            if path == "/dashboard":
+                payload = build_dashboard_html().encode("utf-8")
+                ctype = "text/html; charset=utf-8"
+            else:
+                force_flag = qs.get("force", ["0"])[0] in ("1", "true", "yes")
+                payload = json.dumps(get_vpn_stack_status(force=force_flag), ensure_ascii=False).encode("utf-8")
+                ctype = "application/json; charset=utf-8"
+
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("Expires", "0")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if self.command != 'HEAD':
+                self.wfile.write(payload)
+            return
+
 
         self.send_response(404)
         self.end_headers()
@@ -1707,6 +2290,41 @@ class SubscriptionHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
+        qs = urllib.parse.parse_qs(parsed.query)
+        if parsed.path == "/api/action":
+            try:
+                content_length = int(self.headers.get("Content-Length", 0))
+                raw_body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
+                data = json.loads(raw_body or "{}")
+            except Exception:
+                data = {}
+            req_token = qs.get("token", [""])[0] or str(data.get("token") or "")
+            profiles = load_profiles()
+            valid_tokens = [p.get("sub_token") for p in profiles.values() if isinstance(p, dict) and p.get("sub_token")]
+            if not req_token or req_token not in valid_tokens:
+                payload = json.dumps({"ok": False, "message": "Forbidden"}).encode("utf-8")
+                self.send_response(403)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(payload)))
+                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+
+            action = str(data.get("action") or "")
+            result = execute_vpn_action(action, trigger="web")
+            status_code = 200 if result.get("ok") else (409 if result.get("busy") else 400)
+            payload = json.dumps(result, ensure_ascii=False).encode("utf-8")
+            self.send_response(status_code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
         if parsed.path == "/api/tg_command":
             client_ip = self.client_address[0]
             if client_ip not in ("127.0.0.1", "::1", "localhost"):
@@ -1767,6 +2385,10 @@ def run_server(port: int = 8088):
     # Start background scheduler
     t_sync = threading.Thread(target=background_scheduler, args=(1800,), daemon=True)
     t_sync.start()
+
+    # Start VPN cascade watchdog (5-min interval, 30-min alert cooldown)
+    t_watchdog = threading.Thread(target=vpn_watchdog_worker, args=(300,), daemon=True)
+    t_watchdog.start()
 
     # Start Telegram Bot worker (enabled by default if bot token present, or via ENABLE_SUB_TG_BOT)
     enable_tg = env_vars.get("ENABLE_SUB_TG_BOT", "true").lower() in ("true", "1", "yes")

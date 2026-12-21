@@ -69,6 +69,9 @@
 | `/newprofile <имя>` | Создать персональный профиль подписки с выделением слотов на e0f.cx | Доступно всем |
 | `/delprofile <имя>` | Удалить профиль и освободить слоты на e0f.cx | Доступно всем |
 | `/sync` | Принудительная синхронизация нод и протоколов с e0f API | Доступно всем |
+| `/vpn` | Живой статус каскада (`SPB Relay`, EU-выход, `auto-*` ноды, Smart DNS) | Доступно всем |
+| `/rotate_protocols` | Безопасно пересоздать AWG и обновить доп. протоколы + Smart DNS кэш | Только владелец бота |
+| `/check_nodes` | Запустить перепроверку EU-нод (`run.sh`) в фоне | Только владелец бота |
 | `/check` | Запуск полного цикла проверки прокси (Web + API) через `run.sh` | Только владелец бота |
 | `/help` | Полная справка по командам прокси и музыки | Доступно всем |
 
@@ -332,6 +335,10 @@ python3 scripts/build_smartdns_hosts.py --server <IP_OR_DOH_URL> --output doheof
 ## 📝 История изменений (Changelog)
 
 Актуальный журнал изменений вынесен в [`CHANGELOG.md`](CHANGELOG.md).
+
+### v2.8.0 (2026-12-21)
+* Добавлен единый token-gated веб-дашборд `/dashboard` (`/api/dashboard-status`, `POST /api/action`) без внешних CDN, безопасная ротация `rotate_all_extra_protocols`, 5-минутный watchdog `vpn_watchdog_worker`, команды `/vpn`, `/rotate_protocols`, `/check_nodes` и набор миграции VPS `deploy/`.
+* В `shadowrocket.conf` добавлен `🇷🇺 SPB Relay (VLESS)` как резерв в группе `PROXY` (`AUTO-SPEED` оставлен зарубежным).
 
 ### v2.7.0 (2026-12-21)
 * Переключён DNS в `shadowrocket.conf` на схему, устойчивую к ТСПУ (`https://common.dot.dns.yandex.net/dns-query, 77.88.8.8`, fallback `#proxy` + `system`, `dns-direct-fallback-proxy = true`) и добавлены bootstrap-записи `[Host]` для DoH-хостов.
