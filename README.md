@@ -336,6 +336,10 @@ python3 scripts/build_smartdns_hosts.py --server <IP_OR_DOH_URL> --output doheof
 
 Актуальный журнал изменений вынесен в [`CHANGELOG.md`](CHANGELOG.md).
 
+### v2.9.0 (2026-12-21)
+* Дашборд `/dashboard` переведён на HTTP Basic Auth (`DASHBOARD_USER` / `DASHBOARD_PASS`, `401 Unauthorized` без авторизации, без `?token=` в браузерных запросах); добавлены автопрогрев Smart DNS кэша и карточка **«Протоколы SPB Relay»** с кнопками копирования ссылок для 5 inbound'ов (`8443`, `8444`, `8445`, `8446`, `8388`).
+* Обновлены `deploy/xray-relay.config.template.json`, `.env.example` и `deploy/MIGRATION.md`.
+
 ### v2.8.0 (2026-12-21)
 * Добавлен единый token-gated веб-дашборд `/dashboard` (`/api/dashboard-status`, `POST /api/action`) без внешних CDN, безопасная ротация `rotate_all_extra_protocols`, 5-минутный watchdog `vpn_watchdog_worker`, команды `/vpn`, `/rotate_protocols`, `/check_nodes` и набор миграции VPS `deploy/`.
 * В `shadowrocket.conf` добавлен `🇷🇺 SPB Relay (VLESS)` как резерв в группе `PROXY` (`AUTO-SPEED` оставлен зарубежным).

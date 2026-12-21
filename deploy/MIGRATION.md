@@ -27,7 +27,12 @@ scp ./backup.profiles.json root@<NEW_VPS_IP>:/opt/gemini-proxy-checker/profiles.
 scp ./backup.xray.json root@<NEW_VPS_IP>:/usr/local/etc/xray/config.json
 ```
 
-*(Если создаёте `config.json` с нуля из `deploy/xray-relay.config.template.json` — замените `<UUID>`, `<PRIVATE_KEY>`, `<SHORT_ID>`, `<SS_PASSWORD>`. Рекомендуемый SNI из белых списков РФ: `yandex.ru`, `www.yandex.ru`, `ozon.ru`.)*
+Проверьте в `.env` переменные:
+- `DASHBOARD_USER` и `DASHBOARD_PASS` — HTTP Basic Auth для веб-дашборда `/dashboard`.
+- `RELAY_PUBLIC_HOST` — внешний IP/хост нового VPS (для генерации ссылок импорта в дашборде).
+- `ORIGIN_SUB_URL` — домен нового VPS (используется и для `VLESS + WS + TLS` на `/vless-ws`).
+
+*(Если создаёте `config.json` с нуля из `deploy/xray-relay.config.template.json` — в нём уже описаны все 5 inbound'ов: `8443` Reality `dl.google.com`, `8444` Reality RU SNI `yandex.ru`, `8445` XHTTP+Reality `/xhttp-relay`, `127.0.0.1:8446` WS `/vless-ws`, `8388` Shadowsocks. Замените `<UUID>`, `<PRIVATE_KEY>`, `<SHORT_ID>`, `<SS_PASSWORD>`.)*
 
 ## Шаг 4. Проверка и запуск сервисов (2 мин)
 ```bash

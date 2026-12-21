@@ -23,6 +23,7 @@ import time
 import logging
 import threading
 import secrets
+import hmac
 import urllib.parse
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
@@ -429,6 +430,165 @@ def _run_cmd_short(cmd: List[str], timeout: int = 8) -> tuple:
         return -1, "", str(exc)
 
 
+_pbk_cache: Dict[str, str] = {}
+
+
+def check_dashboard_auth(headers: Any, query_token: str = "") -> bool:
+    """Validate dashboard access via HTTP Basic Auth (or optional valid profiles.json token)."""
+    env_vars = load_env()
+    dash_user = (env_vars.get("DASHBOARD_USER") or os.environ.get("DASHBOARD_USER") or "").strip()
+    dash_pass = env_vars.get("DASHBOARD_PASS") or os.environ.get("DASHBOARD_PASS") or ""
+
+    auth_hdr = headers.get("Authorization", "") if headers else ""
+    if dash_user and dash_pass and auth_hdr.startswith("Basic "):
+        try:
+            decoded = base64.b64decode(auth_hdr[6:].strip()).decode("utf-8")
+            if ":" in decoded:
+                u, p = decoded.split(":", 1)
+                if hmac.compare_digest(u, dash_user) and hmac.compare_digest(p, dash_pass):
+                    return True
+        except Exception:
+            pass
+
+    if query_token:
+        profiles = load_profiles()
+        valid_tokens = [
+            p.get("sub_token") for p in profiles.values()
+            if isinstance(p, dict) and p.get("sub_token")
+        ]
+        if any(hmac.compare_digest(query_token, vt) for vt in valid_tokens):
+            return True
+
+    return False
+
+
+def _derive_reality_public_key(private_key: str) -> str:
+    """Derive Reality public key via xray x25519 -i with in-memory cache."""
+    if not private_key:
+        return ""
+    if private_key in _pbk_cache:
+        return _pbk_cache[private_key]
+    rc, out, _ = _run_cmd_short(["/usr/local/bin/xray", "x25519", "-i", private_key], timeout=8)
+    if rc == 0 and out:
+        for line in out.splitlines():
+            low = line.lower()
+            if "public key" in low or low.startswith("password:"):
+                parts = line.split(":", 1)
+                if len(parts) == 2 and parts[1].strip():
+                    pbk = parts[1].strip()
+                    _pbk_cache[private_key] = pbk
+                    return pbk
+    return ""
+
+
+def get_relay_protocol_links() -> List[Dict[str, Any]]:
+    """Build ready-to-import Shadowrocket links from /usr/local/etc/xray/config.json (auth-gated only)."""
+    cfg_path = Path("/usr/local/etc/xray/config.json")
+    if not cfg_path.exists():
+        return []
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        logger.warning(f"Failed reading relay config for links: {exc}")
+        return []
+
+    env_vars = load_env()
+    relay_host = (
+        env_vars.get("RELAY_PUBLIC_HOST")
+        or os.environ.get("RELAY_PUBLIC_HOST")
+        or env_vars.get("VPS_IP")
+        or ""
+    ).strip()
+    configured_pbk = (env_vars.get("RELAY_PUBLIC_KEY") or os.environ.get("RELAY_PUBLIC_KEY") or "").strip()
+    origin_url = (env_vars.get("ORIGIN_SUB_URL") or os.environ.get("ORIGIN_SUB_URL") or "").strip()
+    ws_host = urllib.parse.urlparse(origin_url).hostname or relay_host or "origin.your-domain.com"
+    if not relay_host or relay_host == "127.0.0.1":
+        relay_host = ws_host
+
+    results: List[Dict[str, Any]] = []
+    for ib in cfg.get("inbounds", []):
+        if not isinstance(ib, dict):
+            continue
+        proto = str(ib.get("protocol") or "").lower()
+        port = int(ib.get("port") or 0)
+        listen = str(ib.get("listen") or "")
+        settings = ib.get("settings") or {}
+        stream = ib.get("streamSettings") or {}
+        network = str(stream.get("network") or "tcp").lower()
+        security = str(stream.get("security") or "none").lower()
+
+        if proto == "vless":
+            clients = settings.get("clients") or []
+            if not clients:
+                continue
+            uid = str(clients[0].get("id") or "")
+            flow = str(clients[0].get("flow") or "")
+            if not uid:
+                continue
+
+            if port == 8443 and security == "reality":
+                rs = stream.get("realitySettings") or {}
+                sni = (rs.get("serverNames") or ["dl.google.com"])[0]
+                sid = (rs.get("shortIds") or [""])[0]
+                pbk = configured_pbk or _derive_reality_public_key(str(rs.get("privateKey") or ""))
+                label = "VLESS + Reality (dl.google.com)"
+                tag = urllib.parse.quote("🇷🇺 SPB Relay 8443 (Reality)")
+                q = f"security=reality&encryption=none&pbk={pbk}&headerType=none&fp=chrome&type=tcp&sni={sni}&sid={sid}"
+                if flow:
+                    q += f"&flow={flow}"
+                results.append({"name": label, "port": port, "proto": "vless-reality", "uri": f"vless://{uid}@{relay_host}:{port}?{q}#{tag}"})
+
+            elif port == 8444 and security == "reality":
+                rs = stream.get("realitySettings") or {}
+                sni = (rs.get("serverNames") or ["yandex.ru"])[0]
+                sid = (rs.get("shortIds") or [""])[0]
+                pbk = configured_pbk or _derive_reality_public_key(str(rs.get("privateKey") or ""))
+                label = f"VLESS + Reality (RU SNI {sni})"
+                tag = urllib.parse.quote("🇷🇺 SPB Relay 8444 (RU Reality)")
+                q = f"security=reality&encryption=none&pbk={pbk}&headerType=none&fp=chrome&type=tcp&sni={sni}&sid={sid}"
+                if flow:
+                    q += f"&flow={flow}"
+                results.append({"name": label, "port": port, "proto": "vless-reality-ru", "uri": f"vless://{uid}@{relay_host}:{port}?{q}#{tag}"})
+
+            elif port == 8445 and security == "reality":
+                rs = stream.get("realitySettings") or {}
+                xhttp = stream.get("xhttpSettings") or stream.get("splithttpSettings") or {}
+                sni = (rs.get("serverNames") or ["yandex.ru"])[0]
+                sid = (rs.get("shortIds") or [""])[0]
+                path = str(xhttp.get("path") or "/xhttp-relay")
+                mode = str(xhttp.get("mode") or "auto")
+                pbk = configured_pbk or _derive_reality_public_key(str(rs.get("privateKey") or ""))
+                label = f"VLESS + XHTTP + Reality (RU SNI {sni}, {path})"
+                tag = urllib.parse.quote("🇷🇺 SPB Relay 8445 (XHTTP)")
+                q = (
+                    f"security=reality&encryption=none&pbk={pbk}&fp=chrome&type=xhttp"
+                    f"&path={urllib.parse.quote(path, safe='')}&mode={mode}&sni={sni}&sid={sid}"
+                )
+                results.append({"name": label, "port": port, "proto": "vless-xhttp-reality", "uri": f"vless://{uid}@{relay_host}:{port}?{q}#{tag}"})
+
+            elif port == 8446 or (network == "ws" and listen in ("127.0.0.1", "localhost")):
+                ws = stream.get("wsSettings") or {}
+                path = str(ws.get("path") or "/vless-ws")
+                label = f"VLESS + WS + TLS ({ws_host}:443, {path})"
+                tag = urllib.parse.quote("🇷🇺 SPB Relay WS+TLS")
+                q = (
+                    f"security=tls&encryption=none&type=ws&host={ws_host}&sni={ws_host}"
+                    f"&path={urllib.parse.quote(path, safe='')}&fp=chrome"
+                )
+                results.append({"name": label, "port": 443, "proto": "vless-ws-tls", "uri": f"vless://{uid}@{ws_host}:443?{q}#{tag}"})
+
+        elif proto == "shadowsocks" and port:
+            method = str(settings.get("method") or "")
+            password = str(settings.get("password") or "")
+            if method and password:
+                userinfo = base64.urlsafe_b64encode(f"{method}:{password}".encode("utf-8")).decode("ascii").rstrip("=")
+                label = f"Shadowsocks ({method})"
+                tag = urllib.parse.quote(f"🇷🇺 SPB Relay {port} (SS)")
+                results.append({"name": label, "port": port, "proto": "shadowsocks", "uri": f"ss://{userinfo}@{relay_host}:{port}#{tag}"})
+
+    return results
+
+
 def get_vpn_stack_status(force: bool = False) -> Dict[str, Any]:
     """Collect live VPN cascade health with 30s in-memory cache (no secrets exposed)."""
     now = time.time()
@@ -496,7 +656,14 @@ def get_vpn_stack_status(force: bool = False) -> Dict[str, Any]:
     except Exception as exc:
         google_probe["error"] = type(exc).__name__
 
-    # 4. Smart DNS cache summary (no personal URLs/IPs)
+    # 4. Smart DNS cache summary (auto-warm safely if empty; no personal URLs/IPs)
+    with _smartdns_cache_lock:
+        sdns_empty = not _smartdns_cache.get("servers")
+    if sdns_empty:
+        try:
+            fetch_e0f_smartdns_servers()
+        except Exception as exc:
+            logger.warning(f"Smart DNS cache warm-up failed: {exc}")
     with _smartdns_cache_lock:
         sdns_servers = list(_smartdns_cache.get("servers", []))
         sdns_fetched_at = float(_smartdns_cache.get("fetched_at", 0.0))
@@ -534,6 +701,7 @@ def get_vpn_stack_status(force: bool = False) -> Dict[str, Any]:
         },
         "profiles": profile_list,
         "extra_protocols": extra_counts,
+        "relay_protocols": get_relay_protocol_links(),
         "rotating": _rotate_lock.locked(),
         "last_sync_at": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(last_sync_time)) if last_sync_time else "",
         "watchdog": {
@@ -842,6 +1010,14 @@ def build_dashboard_html() -> str:
     </div>
   </div>
 
+  <div class="card" style="margin-bottom:18px">
+    <div class="label">Протоколы SPB Relay</div>
+    <table>
+      <thead><tr><th>Протокол</th><th>Порт</th><th>Импорт в Shadowrocket</th></tr></thead>
+      <tbody id="relayProtoBody"><tr><td colspan="3" class="meta">—</td></tr></tbody>
+    </table>
+  </div>
+
   <div class="card">
     <div class="label">Профили подписок</div>
     <table>
@@ -852,8 +1028,7 @@ def build_dashboard_html() -> str:
 </div>
 <div class="toast" id="toast"></div>
 <script>
-const params = new URLSearchParams(window.location.search);
-const token = params.get("token") || "";
+window.__relayLinks = {};
 function toast(msg, ok=true){
   const el = document.getElementById("toast");
   el.textContent = msg;
@@ -866,10 +1041,32 @@ function setDot(id, ok){
   const el = document.getElementById(id);
   el.className = "dot " + (ok === true ? "ok" : ok === false ? "bad" : "");
 }
+async function copyRelayUri(idx){
+  const uri = window.__relayLinks[idx] || "";
+  if(!uri){ toast("Ссылка пуста", false); return; }
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      await navigator.clipboard.writeText(uri);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = uri;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    }
+    toast("Ссылка скопирована!", true);
+  }catch(e){
+    toast("Не удалось скопировать: " + e.message, false);
+  }
+}
+function esc(s){
+  return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
 async function loadStatus(force=false){
   try{
-    const u = "/api/dashboard-status?token=" + encodeURIComponent(token) + (force ? "&force=1" : "");
-    const r = await fetch(u, {cache:"no-store"});
+    const u = "/api/dashboard-status" + (force ? "?force=1" : "");
+    const r = await fetch(u, {cache:"no-store", credentials:"same-origin"});
     if(!r.ok){ toast("Ошибка статуса: HTTP " + r.status, false); return; }
     const d = await r.json();
     document.getElementById("updated").textContent = "Обновлено: " + d.updated_at + (d.last_sync_at ? " | Синк e0f: " + d.last_sync_at : "");
@@ -887,8 +1084,14 @@ async function loadStatus(force=false){
     document.getElementById("wdVal").textContent = d.watchdog.last_ok === true ? "OK" : d.watchdog.last_ok === false ? "Сбой" : "Ожидание";
     const ex = d.extra_protocols || {};
     document.getElementById("extraMeta").textContent = "TT: " + (ex.tt||0) + " | Hy2: " + (ex.hy2||0) + " | Mieru: " + (ex.mieru||0) + " | Naive: " + (ex.naive||0);
+    const rp = d.relay_protocols || [];
+    window.__relayLinks = {};
+    rp.forEach((x, i) => { window.__relayLinks[i] = x.uri; });
+    document.getElementById("relayProtoBody").innerHTML = rp.map((x, i) =>
+      "<tr><td>" + esc(x.name) + "</td><td>" + esc(x.port) + "</td><td><button onclick='copyRelayUri(" + i + ")'>Копировать</button></td></tr>"
+    ).join("") || "<tr><td colspan='3' class='meta'>Конфиг SPB Relay не найден</td></tr>";
     const tb = document.getElementById("profilesBody");
-    tb.innerHTML = (d.profiles || []).map(p => "<tr><td>" + p.name.replace(/[<>&]/g,"") + "</td><td>" + p.total_nodes + "</td><td>" + p.awg_count + "</td></tr>").join("") || "<tr><td colspan='3' class='meta'>Нет профилей</td></tr>";
+    tb.innerHTML = (d.profiles || []).map(p => "<tr><td>" + esc(p.name) + "</td><td>" + p.total_nodes + "</td><td>" + p.awg_count + "</td></tr>").join("") || "<tr><td colspan='3' class='meta'>Нет профилей</td></tr>";
   }catch(e){
     toast("Сбой запроса статуса: " + e.message, false);
   }
@@ -896,9 +1099,10 @@ async function loadStatus(force=false){
 async function doAction(action, confirmText){
   if(!confirm(confirmText)) return;
   try{
-    const r = await fetch("/api/action?token=" + encodeURIComponent(token), {
+    const r = await fetch("/api/action", {
       method: "POST",
       headers: {"Content-Type":"application/json"},
+      credentials: "same-origin",
       body: JSON.stringify({action}),
       cache: "no-store"
     });
@@ -2245,13 +2449,12 @@ class SubscriptionHandler(BaseHTTPRequestHandler):
                 self.wfile.write(html_bytes)
             return
 
-        # 5. Token-gated Unified VPN Dashboard & status API
+        # 5. Auth-gated Unified VPN Dashboard & status API (HTTP Basic Auth or optional ?token=)
         if path in ("/dashboard", "/api/dashboard-status"):
-            profiles = load_profiles()
-            valid_tokens = [p.get("sub_token") for p in profiles.values() if isinstance(p, dict) and p.get("sub_token")]
-            if not req_token or req_token not in valid_tokens:
-                body = b"403 Forbidden: Invalid subscription token.\n"
-                self.send_response(403)
+            if not check_dashboard_auth(self.headers, req_token):
+                body = b"401 Unauthorized\n"
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="VPN Dashboard"')
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
@@ -2299,11 +2502,10 @@ class SubscriptionHandler(BaseHTTPRequestHandler):
             except Exception:
                 data = {}
             req_token = qs.get("token", [""])[0] or str(data.get("token") or "")
-            profiles = load_profiles()
-            valid_tokens = [p.get("sub_token") for p in profiles.values() if isinstance(p, dict) and p.get("sub_token")]
-            if not req_token or req_token not in valid_tokens:
-                payload = json.dumps({"ok": False, "message": "Forbidden"}).encode("utf-8")
-                self.send_response(403)
+            if not check_dashboard_auth(self.headers, req_token):
+                payload = json.dumps({"ok": False, "message": "Unauthorized"}).encode("utf-8")
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="VPN Dashboard"')
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("Content-Length", str(len(payload)))
                 self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
@@ -2379,8 +2581,12 @@ def run_server(port: int = 8088):
     load_profile_cache_from_disk()
     load_shared_proto_cache_from_disk()
 
-    # Initial sync
+    # Initial sync & Smart DNS cache warm-up
     do_sync()
+    try:
+        fetch_e0f_smartdns_servers()
+    except Exception as exc:
+        logger.warning(f"Initial Smart DNS cache warm-up skipped: {exc}")
 
     # Start background scheduler
     t_sync = threading.Thread(target=background_scheduler, args=(1800,), daemon=True)

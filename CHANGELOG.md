@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.9.0 — 2026-12-21
+- **HTTP Basic Auth для дашборда (`/dashboard`, `/api/dashboard-status`, `/api/action`):** добавлен `check_dashboard_auth()` (`DASHBOARD_USER`/`DASHBOARD_PASS` из `.env`, сравнение через `hmac.compare_digest`, `401 Unauthorized` + `WWW-Authenticate: Basic realm="VPN Dashboard"`). Фронтенд дашборда больше не передаёт `?token=` в `fetch()`. Сохранён опциональный fallback по `?token=` из `profiles.json`.
+- **Автопрогрев Smart DNS кэша:** `fetch_e0f_smartdns_servers()` безопасно вызывается при старте `run_server()` и внутри `get_vpn_stack_status()` при пустом кэше — дашборд сразу показывает все 3 узла (`Russia`, `Germany`, `USA`).
+- **Динамические ссылки SPB Relay в дашборде:** добавлен `get_relay_protocol_links()` (читает `/usr/local/etc/xray/config.json`, автоматически вычисляет Reality `pbk` через `xray x25519 -i` с кэшированием в памяти) и карточка **«Протоколы SPB Relay»** с кнопками **«Копировать»** для всех 5 протоколов (`8443` Reality, `8444` Reality RU SNI, `8445` XHTTP+Reality, `8446` WS+TLS, `8388` Shadowsocks).
+- **Шаблон и документация:** `deploy/xray-relay.config.template.json` обновлён до всех 5 inbound'ов (без секретов); `DASHBOARD_USER`, `DASHBOARD_PASS`, `RELAY_PUBLIC_HOST` добавлены в `.env.example`, `deploy/MIGRATION.md` и `README.md`.
+
 ## v2.8.0 — 2026-12-21
 - **Единый веб-дашборд (`/dashboard`):** добавлены token-gated эндпоинты `GET /dashboard`, `GET /api/dashboard-status` и `POST /api/action` (dark responsive UI без внешних CDN — работает под ТСПУ; карточки `SPB Relay`, `EU Cascade Exit`, `e0f.cx Smart DNS`, `Profiles`, `Доп. протоколы` + кнопки `Перепроверить EU-ноды`, `Заменить все доп. протоколы`, `Перезапустить SPB Relay`, `Перезапустить Docker Xray`; токены в DOM не рендерятся).
 - **Безопасная ротация протоколов (`rotate_all_extra_protocols`):** защищена `threading.Lock`, проверяет ответ `wireguard/configs?scope=portal` перед удалением/пересозданием AWG, обновляет доп. протоколы и Smart DNS кэш, шлёт отчёт в Telegram.
