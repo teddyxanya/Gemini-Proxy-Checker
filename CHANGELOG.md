@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.9.1 — 2026-12-21
+- Исправлен парсинг вывода `xray x25519 -i` (Xray 26.x использует метку `Password (PublicKey)`) в `_derive_reality_public_key()`, чтобы параметр `pbk=` корректно заполнялся во всех Reality-ссылках (`8443`, `8444`, `8445`).
+
 ## v2.9.0 — 2026-12-21
 - **HTTP Basic Auth для дашборда (`/dashboard`, `/api/dashboard-status`, `/api/action`):** добавлен `check_dashboard_auth()` (`DASHBOARD_USER`/`DASHBOARD_PASS` из `.env`, сравнение через `hmac.compare_digest`, `401 Unauthorized` + `WWW-Authenticate: Basic realm="VPN Dashboard"`). Фронтенд дашборда больше не передаёт `?token=` в `fetch()`. Сохранён опциональный fallback по `?token=` из `profiles.json`.
 - **Автопрогрев Smart DNS кэша:** `fetch_e0f_smartdns_servers()` безопасно вызывается при старте `run_server()` и внутри `get_vpn_stack_status()` при пустом кэше — дашборд сразу показывает все 3 узла (`Russia`, `Germany`, `USA`).

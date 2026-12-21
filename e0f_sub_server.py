@@ -472,7 +472,7 @@ def _derive_reality_public_key(private_key: str) -> str:
     if rc == 0 and out:
         for line in out.splitlines():
             low = line.lower()
-            if "public key" in low or low.startswith("password:"):
+            if "public key" in low or "publickey" in low or low.startswith("password"):
                 parts = line.split(":", 1)
                 if len(parts) == 2 and parts[1].strip():
                     pbk = parts[1].strip()
