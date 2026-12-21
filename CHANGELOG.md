@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.11.0 — 2026-12-21
+- **Удалены устаревшие проверки Gemini Web/API и группы `GEMINI`/`GEMINI2`:**
+  - Из `shadowrocket.conf` удалены группы `GEMINI`, `GEMINI2` и ссылки на них из `PROXY`.
+  - `checker.py` переписан в быстрый **EU Node Latency Checker** (не требует `GEMINI_API_KEY`, не трогает `shadowrocket.conf`, тестирует `generate_204` latency ms + `api.telegram.org`, сортирует по задержке, обновляет `/root/xray/config.json` топ-5 быстрыми EU-нодами, сохраняет `checker_state.json` с `nodes`, `web`, `latencies`, `updated_at`, поддерживает `QUICK_CHECK=1`).
+  - Удалён неиспользуемый файл `check_web_stub.py`.
+  - `run.sh` больше не делает автокоммит/пуш `shadowrocket.conf`; `quick_check.sh` читает `nodes` (с fallback на `web`); обновлены подписи `/status` в `e0f_sub_server.py`.
+
 ## v2.10.0 — 2026-12-21
 - **Уникальные имена RU AWG узлов:** в `config_to_wireguard_node()` добавлены `#{server_id} :{port}` для `Russia SPB (AWG)`/`(WG)`, устраняя 4 одинаковых имени для 4 разных RU endpoint'ов.
 - **8 протоколов SPB Relay:** `get_relay_protocol_links()` расширен до 8 протоколов — добавлены `8447` `VLESS + gRPC + Reality` (`grpc-relay`), `443` `Trojan + WS + TLS` (`/trojan-ws`), и `8449/udp` `Hysteria2` (чтение из `/etc/hysteria/config.yaml` с `obfs=salamander`). Для `8443` сохранён тег `🇷🇺 SPB Relay (VLESS)` для совместимости с группами `shadowrocket.conf`.

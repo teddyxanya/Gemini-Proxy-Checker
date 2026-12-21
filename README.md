@@ -336,6 +336,10 @@ python3 scripts/build_smartdns_hosts.py --server <IP_OR_DOH_URL> --output doheof
 
 Актуальный журнал изменений вынесен в [`CHANGELOG.md`](CHANGELOG.md).
 
+### v2.11.0 (2026-12-21)
+* Удалены устаревшие проверки Gemini Web/API, `check_web_stub.py` и группы `GEMINI`/`GEMINI2` из `shadowrocket.conf`.
+* `checker.py` переписан в быстрый EU Node Latency Checker (`generate_204` ms + `api.telegram.org`, топ-5 быстрых EU-нод в `/root/xray/config.json`, без `GEMINI_API_KEY` и без автопуша `shadowrocket.conf`).
+
 ### v2.10.0 (2026-12-21)
 * Исправлены одинаковые имена для 4 разных RU AWG endpoint'ов (`Russia SPB (AWG #<id> :<port>)`).
 * `get_relay_protocol_links()` расширен до 8 протоколов (`+8447 gRPC+Reality`, `+443 Trojan+WS+TLS`, `+8449/udp Hysteria2`), автоинъекция в `/sub` без дублей, статус `hysteria2-relay.service` в `/dashboard`, обновлены шаблоны `deploy/`.

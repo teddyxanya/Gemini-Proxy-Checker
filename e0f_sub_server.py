@@ -2069,7 +2069,7 @@ def execute_proxy_command(cmd: str, args: list, sender_user_id: str = "", chat_i
 
     # 5. /status
     if cmd == "/status":
-        lines = ["📊 <b>Статус Gemini Checker</b>\n"]
+        lines = ["📊 <b>Статус EU Node Checker</b>\n"]
         checker_state = {}
         if CHECKER_STATE_FILE.exists():
             try:
@@ -2077,16 +2077,16 @@ def execute_proxy_command(cmd: str, args: list, sender_user_id: str = "", chat_i
                     checker_state = json.load(csf)
             except Exception:
                 pass
-        gemini_nodes = checker_state.get("web", [])
-        last_check_str = checker_state.get("last_check", "")
-        if gemini_nodes:
-            lines.append(f"✅ <b>Рабочие серверы (Web+API): {len(gemini_nodes)}</b>")
-            for node in gemini_nodes[:10]:
+        active_nodes = checker_state.get("nodes") or checker_state.get("web", [])
+        last_check_str = checker_state.get("updated_at") or checker_state.get("last_check", "")
+        if active_nodes:
+            lines.append(f"✅ <b>Быстрые EU-ноды: {len(active_nodes)}</b>")
+            for node in active_nodes[:10]:
                 lines.append(f"  • {node}")
-            if len(gemini_nodes) > 10:
-                lines.append(f"  ... и ещё {len(gemini_nodes) - 10}")
+            if len(active_nodes) > 10:
+                lines.append(f"  ... и ещё {len(active_nodes) - 10}")
         else:
-            lines.append("❌ <b>Нет рабочих Gemini серверов</b>")
+            lines.append("❌ <b>Нет активных EU-нод</b>")
         if last_check_str:
             lines.append(f"\n⏱ Последняя проверка: {last_check_str}")
         import datetime as _dt
