@@ -2599,7 +2599,7 @@ class SubscriptionHandler(BaseHTTPRequestHandler):
             client_ip = self.client_address[0]
             forwarded = self.headers.get("X-Forwarded-For") or self.headers.get("X-Real-IP") or ""
             is_local = (client_ip in ("127.0.0.1", "::1", "localhost")) and not forwarded
-            if not is_local and not check_dashboard_auth(self.headers, req_token):
+            if not is_local and not check_dashboard_auth(self.headers, ""):
                 self.send_response(401)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("WWW-Authenticate", 'Basic realm="VPN Dashboard"')

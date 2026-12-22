@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.12.1 — 2026-12-23
+- Исправлен `UnboundLocalError: req_token` в `POST /api/tg_command` (`e0f_sub_server.py`).
+
 ## v2.12.0 — 2026-12-23
 - **Миграция `@podpisici_bot` на Telegram Serverless (`tg-serverless/`):**
   - Обработчик всех команд (`tgcloud/handlers/message.js`) проксирует команды на VPS `POST /api/tg_command` с Basic Auth и ограничением по владельцу.
