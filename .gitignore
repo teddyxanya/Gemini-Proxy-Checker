@@ -25,3 +25,8 @@ patch*.py
 fix*.py
 test_*.py
 inspect_*.py
+
+# Telegram Serverless
+.tgcloud/
+tg-serverless/.tgcloud/
+tg-serverless/node_modules/

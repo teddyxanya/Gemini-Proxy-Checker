@@ -1,0 +1,12 @@
+{
+  "static": {
+    "source": "dist"
+  },
+  "schedules": {
+    "vps-watchdog": {
+      "task": "watchdog",
+      "cron": "*/5 * * * *"
+    }
+  },
+  "$schema": "./node_modules/@tgcloud/cli/schema/tgcloud.json"
+}

@@ -2597,11 +2597,15 @@ class SubscriptionHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/tg_command":
             client_ip = self.client_address[0]
-            if client_ip not in ("127.0.0.1", "::1", "localhost"):
-                self.send_response(403)
-                self.send_header("Content-Type", "application/json")
+            forwarded = self.headers.get("X-Forwarded-For") or self.headers.get("X-Real-IP") or ""
+            is_local = (client_ip in ("127.0.0.1", "::1", "localhost")) and not forwarded
+            if not is_local and not check_dashboard_auth(self.headers, req_token):
+                self.send_response(401)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("WWW-Authenticate", 'Basic realm="VPN Dashboard"')
+                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
                 self.end_headers()
-                self.wfile.write(json.dumps({"error": "Forbidden"}).encode("utf-8"))
+                self.wfile.write(json.dumps({"error": "Unauthorized"}).encode("utf-8"))
                 return
 
             try:
@@ -2616,12 +2620,14 @@ class SubscriptionHandler(BaseHTTPRequestHandler):
                 result = execute_proxy_command(cmd, args, sender_user_id, chat_id)
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
                 self.end_headers()
                 self.wfile.write(json.dumps(result, ensure_ascii=False).encode("utf-8"))
             except Exception as e:
                 logger.exception(f"Error handling /api/tg_command: {e}")
                 self.send_response(500)
-                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
                 self.end_headers()
                 self.wfile.write(json.dumps({"error": str(e)}).encode("utf-8"))
             return

@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.12.0 — 2026-12-23
+- **Миграция `@podpisici_bot` на Telegram Serverless (`tg-serverless/`):**
+  - Обработчик всех команд (`tgcloud/handlers/message.js`) проксирует команды на VPS `POST /api/tg_command` с Basic Auth и ограничением по владельцу.
+  - Внешний 5-минутный watchdog (`tgcloud/tasks/watchdog.js`, cron `*/5 * * * *`) проверяет `origin.xankrug.space/api/dashboard-status` прямо с серверов Telegram (30-мин антиспам-кулдаун + уведомление о восстановлении).
+  - Встроенная **Telegram Mini App** панель (`dist/index.html` + `endpoints/getStatus.js`, `endpoints/runAction.js`) со статусами, кнопками действий и копированием всех 8 ссылок `SPB Relay`.
+  - Конфиг и секреты хранятся только в `sdk/kv` (`app:config`), задаются через `tasks/setConfig.js` — 0 секретов в git.
+- **Защита `POST /api/tg_command` в `e0f_sub_server.py`:** теперь требует HTTP Basic Auth для всех внешних/проксированных запросов (проверка `X-Forwarded-For`/`X-Real-IP`) и ставит `Cache-Control: no-cache, no-store, must-revalidate`.
+- **`.gitignore`:** добавлены `.tgcloud/`, `tg-serverless/.tgcloud/`, `tg-serverless/node_modules/`.
+
 ## v2.11.2 — 2026-12-21
 - Исправлен `NameError: name 'naive_ok' is not defined` в `do_sync()` после удаления опроса `Mieru`/`Naive` (`mieru_ok = False`, `naive_ok = False`).
 

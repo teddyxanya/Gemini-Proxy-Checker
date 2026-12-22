@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>VPN Панель</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: var(--tg-theme-bg-color, #0d1117);
+      --card: var(--tg-theme-secondary-bg-color, #161b22);
+      --text: var(--tg-theme-text-color, #e6edf3);
+      --muted: var(--tg-theme-hint-color, #8b949e);
+      --accent: var(--tg-theme-button-color, #2f81f7);
+      --accent-text: var(--tg-theme-button-text-color, #ffffff);
+      --ok: #3fb950;
+      --bad: #f85149;
+      --border: rgba(255, 255, 255, 0.08);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 12px;
+      padding-bottom: 28px;
+      font-size: 14px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: 18px; font-weight: 700; }
+    .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .card h2 {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .val { font-size: 16px; font-weight: 700; }
+    .ok { color: var(--ok); }
+    .bad { color: var(--bad); }
+    .meta { color: var(--muted); font-size: 12px; margin-top: 4px; line-height: 1.35; }
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    button {
+      background: var(--accent);
+      color: var(--accent-text);
+      border: none;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button:disabled { opacity: 0.5; }
+    .proto-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      gap: 8px;
+    }
+    .proto-row:last-child { border-bottom: none; }
+    .proto-name { font-size: 13px; font-weight: 600; }
+    .proto-sub { font-size: 11px; color: var(--muted); }
+    .toast {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      background: #21262d;
+      color: #fff;
+      border: 1px solid var(--border);
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      display: none;
+      z-index: 99;
+    }
+    .error-box {
+      background: rgba(248, 81, 73, 0.14);
+      border: 1px solid var(--bad);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      color: #ffdcd9;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>VPN Панель</h1>
+      <div class="sub" id="updatedAt">Загрузка...</div>
+    </div>
+    <button class="secondary" id="refreshBtn" style="padding:7px 12px;">Обновить</button>
+  </header>
+
+  <div class="error-box" id="errorBox"></div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>SPB Relay</h2>
+      <div class="val" id="relayVal">—</div>
+      <div class="meta" id="relayMeta">Hy2: —</div>
+    </div>
+    <div class="card">
+      <h2>EU Exit</h2>
+      <div class="val" id="euVal">—</div>
+      <div class="meta" id="euMeta">—</div>
+    </div>
+    <div class="card">
+      <h2>Smart DNS</h2>
+      <div class="val" id="dnsVal">—</div>
+      <div class="meta" id="dnsMeta">—</div>
+    </div>
+    <div class="card">
+      <h2>Протоколы / WD</h2>
+      <div class="val" id="wdVal">—</div>
+      <div class="meta" id="extraMeta">—</div>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button id="btnCheck" data-action="check_nodes">Проверить EU-ноды</button>
+    <button id="btnRotate" data-action="rotate_protocols" class="secondary">Заменить доп. прот.</button>
+    <button id="btnRelay" data-action="restart_relay" class="secondary">Рестарт SPB Relay</button>
+    <button id="btnXray" data-action="restart_xray" class="secondary">Рестарт Docker Xray</button>
+  </div>
+
+  <div class="card" style="margin-bottom:12px;">
+    <h2>Протоколы SPB Relay</h2>
+    <div id="protoList"><div class="meta">Загрузка...</div></div>
+  </div>
+
+  <div class="card">
+    <h2>Профили</h2>
+    <div id="profileList"><div class="meta">Загрузка...</div></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+    }
+
+    const $ = (id) => document.getElementById(id);
+    let toastTimer;
+    function showToast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3500);
+    }
+
+    function callEndpoint(name, input) {
+      return new Promise((resolve, reject) => {
+        if (!tg || !tg.Serverless || !tg.Serverless.call) {
+          reject(new Error('Откройте панель через Telegram Mini App'));
+          return;
+        }
+        tg.Serverless.call(name, input || {}, (err, res) => {
+          if (err) reject(err);
+          else resolve(res);
+        });
+      });
+    }
+
+    function render(data) {
+      $('errorBox').style.display = 'none';
+      $('updatedAt').textContent = 'Обновлено: ' + (data.updated_at || '—');
+
+      const relayOk = Boolean(data.relay && data.relay.ok);
+      $('relayVal').textContent = relayOk ? 'active' : (data.relay?.status || 'down');
+      $('relayVal').className = 'val ' + (relayOk ? 'ok' : 'bad');
+      const hy2 = data.hysteria2_relay ? data.hysteria2_relay.status : '—';
+      $('relayMeta').textContent = 'Hy2: ' + hy2 + ' | Xray: ' + (data.docker_xray?.status || '—');
+
+      const eu = data.eu_exit || {};
+      $('euVal').textContent = eu.ok ? `${eu.country} / ${eu.city}` : 'Сбой';
+      $('euVal').className = 'val ' + (eu.ok && eu.country !== 'RU' ? 'ok' : 'bad');
+      $('euMeta').textContent = `${eu.latency_ms || '—'} ms | auto: ${data.auto_nodes?.count || 0}`;
+
+      const dns = data.smartdns || {};
+      $('dnsVal').textContent = `${dns.cached_count || 0} узлов`;
+      $('dnsVal').className = 'val ' + ((dns.cached_count || 0) > 0 ? 'ok' : 'bad');
+      $('dnsMeta').textContent = (dns.regions || []).join(', ') || 'Кэш пуст';
+
+      const wd = data.watchdog || {};
+      $('wdVal').textContent = wd.last_ok ? 'OK' : 'Сбой';
+      $('wdVal').className = 'val ' + (wd.last_ok ? 'ok' : 'bad');
+      const ex = data.extra_protocols || {};
+      $('extraMeta').textContent = `AWG: ${ex.awg || 0} | TT: ${ex.tt || 0} | Hy2: ${ex.hy2 || 0}`;
+
+      const protos = data.relay_protocols || [];
+      $('protoList').innerHTML = protos.length
+        ? protos.map((p, i) => `
+            <div class="proto-row">
+              <div>
+                <div class="proto-name">${p.name || p.type}</div>
+                <div class="proto-sub">${p.type} · порт ${p.port}</div>
+              </div>
+              <button class="secondary" style="padding:6px 10px;font-size:12px;" data-copy="${i}">Копировать</button>
+            </div>
+          `).join('')
+        : '<div class="meta">Нет данных</div>';
+      $('protoList').querySelectorAll('button[data-copy]').forEach((btn) => {
+        btn.onclick = async () => {
+          const item = protos[Number(btn.dataset.copy)];
+          if (!item || !item.uri) return;
+          try {
+            await navigator.clipboard.writeText(item.uri);
+            showToast('Скопировано: ' + (item.name || item.type));
+          } catch {
+            showToast('Не удалось скопировать');
+          }
+        };
+      });
+
+      const profs = data.profiles || [];
+      $('profileList').innerHTML = profs.length
+        ? profs.map((p) => `
+            <div class="proto-row">
+              <div class="proto-name">${p.name}</div>
+              <div class="proto-sub">${p.total_nodes} серверов (AWG: ${p.awg_count})</div>
+            </div>
+          `).join('')
+        : '<div class="meta">Нет профилей</div>';
+    }
+
+    async function refresh() {
+      $('refreshBtn').disabled = true;
+      try {
+        const data = await callEndpoint('getStatus', {});
+        render(data);
+      } catch (err) {
+        $('errorBox').textContent = err.message || String(err);
+        $('errorBox').style.display = 'block';
+      } finally {
+        $('refreshBtn').disabled = false;
+      }
+    }
+
+    document.querySelectorAll('button[data-action]').forEach((btn) => {
+      btn.onclick = async () => {
+        const action = btn.dataset.action;
+        if (!confirm('Выполнить: ' + btn.textContent + '?')) return;
+        btn.disabled = true;
+        try {
+          const res = await callEndpoint('runAction', { action });
+          showToast(res.message || 'Выполнено');
+          setTimeout(refresh, 1500);
+        } catch (err) {
+          showToast('Ошибка: ' + (err.message || err));
+        } finally {
+          btn.disabled = false;
+        }
+      };
+    });
+
+    $('refreshBtn').onclick = refresh;
+    refresh();
+  </script>
+</body>
+</html>
