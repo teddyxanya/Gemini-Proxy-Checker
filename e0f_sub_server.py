@@ -25,7 +25,7 @@ import threading
 import secrets
 import hmac
 import urllib.parse
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 import shutil
 import requests
@@ -433,6 +433,48 @@ def _run_cmd_short(cmd: List[str], timeout: int = 8) -> tuple:
 _pbk_cache: Dict[str, str] = {}
 
 
+_auth_fail_lock = threading.Lock()
+_auth_fail_tracker: Dict[str, List[float]] = {}
+_auth_blocked_until: Dict[str, float] = {}
+
+
+def _get_real_client_ip(headers: Any, client_address: tuple) -> str:
+    xff = headers.get("X-Forwarded-For", "") if headers else ""
+    if xff:
+        return xff.split(",")[0].strip()
+    xri = headers.get("X-Real-IP", "") if headers else ""
+    if xri:
+        return xri.strip()
+    return str(client_address[0]) if client_address else "unknown"
+
+
+def _is_ip_rate_limited(ip: str) -> bool:
+    now = time.time()
+    with _auth_fail_lock:
+        until = _auth_blocked_until.get(ip, 0.0)
+        if now < until:
+            return True
+        if until:
+            _auth_blocked_until.pop(ip, None)
+        return False
+
+
+def _record_auth_result(ip: str, ok: bool) -> None:
+    now = time.time()
+    with _auth_fail_lock:
+        if ok:
+            _auth_fail_tracker.pop(ip, None)
+            _auth_blocked_until.pop(ip, None)
+            return
+        hits = [t for t in _auth_fail_tracker.get(ip, []) if now - t < 300.0]
+        hits.append(now)
+        _auth_fail_tracker[ip] = hits
+        if len(hits) >= 5:
+            _auth_blocked_until[ip] = now + 600.0
+            _auth_fail_tracker.pop(ip, None)
+            logger.warning(f"Auth brute-force block activated for IP {ip} (600s)")
+
+
 def check_dashboard_auth(headers: Any, query_token: str = "") -> bool:
     """Validate dashboard access via HTTP Basic Auth (or optional valid profiles.json token)."""
     env_vars = load_env()
@@ -761,6 +803,18 @@ def get_vpn_stack_status(force: bool = False) -> Dict[str, Any]:
             "cached_count": len(sdns_servers),
             "regions": sdns_regions,
             "fetched_at": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(sdns_fetched_at)) if sdns_fetched_at else "",
+            "servers": [
+                {
+                    "name": str(s.get("name") or s.get("region") or ""),
+                    "region": str(s.get("region") or ""),
+                    "domain": str(s.get("domain") or ""),
+                    "plainDns": str(s.get("plainDns") or ""),
+                    "doh": str(s.get("doh") or ""),
+                    "dot": str(s.get("dot") or ""),
+                }
+                for s in sdns_servers
+                if isinstance(s, dict)
+            ],
         },
         "profiles": profile_list,
         "extra_protocols": extra_counts,
@@ -919,6 +973,16 @@ def execute_vpn_action(action: str, trigger: str = "web") -> Dict[str, Any]:
             return {"ok": True, "action": act, "message": "Контейнер Docker xray перезапущен."}
         return {"ok": False, "action": act, "message": f"Ошибка перезапуска docker xray: {err}"}
 
+    if act == "refresh_smartdns":
+        try:
+            servers = fetch_e0f_smartdns_servers(force_refresh=True)
+            with _vpn_status_lock:
+                _vpn_status_cache["fetched_at"] = 0.0
+            regions = sorted({str(s.get("region") or "") for s in servers if isinstance(s, dict) and s.get("region")})
+            return {"ok": True, "action": act, "message": f"Smart DNS обновлён: {len(servers)} узлов ({', '.join(regions)})."}
+        except Exception as exc:
+            return {"ok": False, "action": act, "message": f"Ошибка обновления Smart DNS: {exc}"}
+
     return {"ok": False, "action": act, "message": f"Неизвестное действие: {act}"}
 
 
@@ -965,7 +1029,8 @@ def vpn_watchdog_worker(interval_seconds: int = 300):
             _watchdog_state["last_reason"] = reason_text
 
             env_vars = load_env()
-            bot_token = env_vars.get("TELEGRAM_BOT_TOKEN") or ""
+            enable_local_tg = env_vars.get("ENABLE_SUB_TG_BOT", "true").lower() in ("true", "1", "yes")
+            bot_token = (env_vars.get("TELEGRAM_BOT_TOKEN") or "") if enable_local_tg else ""
             chat_id = env_vars.get("TELEGRAM_CHAT_ID") or env_vars.get("TELEGRAM_OWNER_ID") or ""
 
             if not is_healthy:
@@ -1067,10 +1132,19 @@ def build_dashboard_html() -> str:
     <div class="label">Управление</div>
     <div class="actions">
       <button class="primary" onclick="doAction('check_nodes','Перепроверить EU-ноды (run.sh)?')">Перепроверить EU-ноды</button>
+      <button onclick="doAction('refresh_smartdns','Обновить список e0f.cx Smart DNS?')">Обновить Smart DNS</button>
       <button onclick="doAction('rotate_protocols','Заменить все AWG и обновить доп. протоколы?')">Заменить все доп. протоколы</button>
       <button onclick="doAction('restart_relay','Перезапустить SPB Relay (xray.service)?')">Перезапустить SPB Relay</button>
       <button onclick="doAction('restart_xray','Перезапустить Docker Xray?')">Перезапустить Docker Xray</button>
     </div>
+  </div>
+
+  <div class="card" style="margin-bottom:18px">
+    <div class="label">e0f.cx Smart DNS (актуальные адреса)</div>
+    <table>
+      <thead><tr><th>Регион</th><th>Копировать</th></tr></thead>
+      <tbody id="smartDnsBody"><tr><td colspan="2" class="meta">—</td></tr></tbody>
+    </table>
   </div>
 
   <div class="card" style="margin-bottom:18px">
@@ -1092,6 +1166,7 @@ def build_dashboard_html() -> str:
 <div class="toast" id="toast"></div>
 <script>
 window.__relayLinks = {};
+window.__sdnsLinks = {};
 function toast(msg, ok=true){
   const el = document.getElementById("toast");
   el.textContent = msg;
@@ -1104,24 +1179,29 @@ function setDot(id, ok){
   const el = document.getElementById(id);
   el.className = "dot " + (ok === true ? "ok" : ok === false ? "bad" : "");
 }
-async function copyRelayUri(idx){
-  const uri = window.__relayLinks[idx] || "";
-  if(!uri){ toast("Ссылка пуста", false); return; }
+async function copyText(val, label){
+  if(!val){ toast("Значение пусто", false); return; }
   try{
     if(navigator.clipboard && navigator.clipboard.writeText){
-      await navigator.clipboard.writeText(uri);
+      await navigator.clipboard.writeText(val);
     } else {
       const ta = document.createElement("textarea");
-      ta.value = uri;
+      ta.value = val;
       document.body.appendChild(ta);
       ta.select();
       document.execCommand("copy");
       document.body.removeChild(ta);
     }
-    toast("Ссылка скопирована!", true);
+    toast((label || "Ссылка") + " скопировано!", true);
   }catch(e){
     toast("Не удалось скопировать: " + e.message, false);
   }
+}
+async function copyRelayUri(idx){
+  return copyText(window.__relayLinks[idx] || "", "Ссылка");
+}
+async function copySdns(key, label){
+  return copyText(window.__sdnsLinks[key] || "", label);
 }
 function esc(s){
   return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
@@ -1147,6 +1227,15 @@ async function loadStatus(force=false){
     document.getElementById("wdVal").textContent = d.watchdog.last_ok === true ? "OK" : d.watchdog.last_ok === false ? "Сбой" : "Ожидание";
     const ex = d.extra_protocols || {};
     document.getElementById("extraMeta").textContent = "AWG: " + (ex.awg||0) + " | TT: " + (ex.tt||0) + " | Hy2: " + (ex.hy2||0);
+    const sList = (d.smartdns && d.smartdns.servers) || [];
+    window.__sdnsLinks = {};
+    document.getElementById("smartDnsBody").innerHTML = sList.map((s, i) => {
+      const btns = [];
+      if(s.doh){ window.__sdnsLinks["doh"+i] = s.doh; btns.push("<button onclick=\"copySdns('doh"+i+"','DoH "+esc(s.region)+"')\">DoH</button>"); }
+      if(s.plainDns){ window.__sdnsLinks["ip"+i] = s.plainDns; btns.push("<button onclick=\"copySdns('ip"+i+"','IP "+esc(s.region)+"')\">IP</button>"); }
+      if(s.dot){ window.__sdnsLinks["dot"+i] = s.dot; btns.push("<button onclick=\"copySdns('dot"+i+"','DoT "+esc(s.region)+"')\">DoT</button>"); }
+      return "<tr><td>" + esc(s.region || s.name) + "</td><td style='display:flex;gap:6px;flex-wrap:wrap'>" + btns.join("") + "</td></tr>";
+    }).join("") || "<tr><td colspan='2' class='meta'>Кэш пуст — нажмите «Обновить Smart DNS»</td></tr>";
     const rp = d.relay_protocols || [];
     window.__relayLinks = {};
     rp.forEach((x, i) => { window.__relayLinks[i] = x.uri; });
@@ -2505,24 +2594,13 @@ class SubscriptionHandler(BaseHTTPRequestHandler):
                 self.wfile.write(payload)
             return
 
-        # 4. Web status page (public)
-        if path == "/status":
-            html_bytes = build_status_page().encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(html_bytes)))
-            self.send_header("Connection", "close")
-            self.end_headers()
-            if self.command != 'HEAD':
-                self.wfile.write(html_bytes)
-            return
-
-        # 5. Auth-gated Unified VPN Dashboard & status API (HTTP Basic Auth or optional ?token=)
-        if path in ("/dashboard", "/api/dashboard-status"):
-            if not check_dashboard_auth(self.headers, req_token):
-                body = b"401 Unauthorized\n"
-                self.send_response(401)
-                self.send_header("WWW-Authenticate", 'Basic realm="VPN Dashboard"')
+        # 4. Web status page & 5. Unified VPN Dashboard (all auth-gated + brute-force protected)
+        if path in ("/status", "/dashboard", "/api/dashboard-status"):
+            client_ip = _get_real_client_ip(self.headers, self.client_address)
+            if _is_ip_rate_limited(client_ip):
+                body = b"429 Too Many Requests\n"
+                self.send_response(429)
+                self.send_header("Retry-After", "600")
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
@@ -2532,7 +2610,26 @@ class SubscriptionHandler(BaseHTTPRequestHandler):
                     self.wfile.write(body)
                 return
 
-            if path == "/dashboard":
+            auth_ok = check_dashboard_auth(self.headers, req_token)
+            _record_auth_result(client_ip, auth_ok)
+            if not auth_ok:
+                body = b"401 Unauthorized\n"
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="VPN Dashboard"')
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if self.command != 'HEAD':
+                    self.wfile.write(body)
+                return
+
+            if path == "/status":
+                payload = build_status_page().encode("utf-8")
+                ctype = "text/html; charset=utf-8"
+            elif path == "/dashboard":
                 payload = build_dashboard_html().encode("utf-8")
                 ctype = "text/html; charset=utf-8"
             else:
@@ -2546,6 +2643,10 @@ class SubscriptionHandler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
             self.send_header("Pragma", "no-cache")
             self.send_header("Expires", "0")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
             self.send_header("Connection", "close")
             self.end_headers()
             if self.command != 'HEAD':
@@ -2677,7 +2778,7 @@ def run_server(port: int = 8088):
         t_tg.start()
 
     server_address = ('127.0.0.1', port)
-    httpd = HTTPServer(server_address, SubscriptionHandler)
+    httpd = ThreadingHTTPServer(server_address, SubscriptionHandler)
     logger.info("=" * 60)
     logger.info(f"e0f Telegram Subscription Service running on port {port}")
     profiles = load_profiles()

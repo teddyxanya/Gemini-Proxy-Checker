@@ -1,15 +1,15 @@
 import { EndpointError } from 'sdk';
-import { getAppConfig, isOwner, callVps } from '../lib/config.js';
+import { getAppConfig, assertOwnerInitData, callVps } from '../lib/config.js';
 
-export default async function (_input, ctx) {
+export default async function (input, ctx) {
   const cfg = await getAppConfig();
-  const userId = ctx?.initData?.user?.id;
-  if (!isOwner(userId, cfg)) {
-    throw new EndpointError('Forbidden', { code: 'FORBIDDEN' });
-  }
+  assertOwnerInitData(ctx, cfg);
+
+  const force = input && (input.force === true || input.force === 1);
+  const path = force ? '/api/dashboard-status?force=1' : '/api/dashboard-status';
 
   try {
-    const res = await callVps('/api/dashboard-status', { method: 'GET' }, cfg);
+    const res = await callVps(path, { method: 'GET' }, cfg);
     if (!res.ok) {
       throw new EndpointError(`VPS returned HTTP ${res.status}`, { code: 'VPS_HTTP_ERROR' });
     }

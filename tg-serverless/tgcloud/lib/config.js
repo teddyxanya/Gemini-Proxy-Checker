@@ -1,7 +1,8 @@
-import { kv, fetch } from 'sdk';
+import { kv, fetch, EndpointError } from 'sdk';
 
 export const CONFIG_KEY = 'app:config';
 export const WATCHDOG_KEY = 'watchdog:state';
+const INIT_DATA_MAX_AGE_SEC = 86400; // 24h
 
 export async function getAppConfig() {
   return await kv.get(CONFIG_KEY);
@@ -10,6 +11,21 @@ export async function getAppConfig() {
 export function isOwner(userId, cfg) {
   if (!cfg || !cfg.ownerId) return false;
   return String(userId) === String(cfg.ownerId);
+}
+
+export function assertOwnerInitData(ctx, cfg) {
+  const initData = ctx?.initData;
+  const userId = initData?.user?.id;
+  if (!isOwner(userId, cfg)) {
+    throw new EndpointError('Forbidden', { code: 'FORBIDDEN' });
+  }
+  const authDate = Number(initData?.auth_date || 0);
+  if (authDate > 0) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (nowSec - authDate > INIT_DATA_MAX_AGE_SEC) {
+      throw new EndpointError('Session expired, reopen Mini App', { code: 'SESSION_EXPIRED' });
+    }
+  }
 }
 
 export async function callVps(path, options = {}, cfg = null) {

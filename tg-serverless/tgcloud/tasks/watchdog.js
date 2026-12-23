@@ -2,6 +2,7 @@ import { api, kv } from 'sdk';
 import { getAppConfig, callVps, WATCHDOG_KEY, buildPanelMarkup } from '../lib/config.js';
 
 const COOLDOWN_SEC = 1800; // 30 minutes anti-spam
+const FAIL_THRESHOLD = 2; // require 2 consecutive failed ticks (~10 min)
 
 function evaluateStatus(statusCode, data) {
   if (statusCode !== 200 || !data || typeof data !== 'object') {
@@ -33,7 +34,13 @@ export default async function () {
   }
 
   const nowSec = Math.floor(Date.now() / 1000);
-  const prev = (await kv.get(WATCHDOG_KEY)) || { ok: true, lastAlertAt: 0, reason: '' };
+  const prev = (await kv.get(WATCHDOG_KEY)) || {
+    ok: true,
+    failStreak: 0,
+    alerted: false,
+    lastAlertAt: 0,
+    reason: '',
+  };
 
   let check;
   try {
@@ -47,25 +54,39 @@ export default async function () {
   const markup = buildPanelMarkup(cfg);
 
   if (!check.ok) {
-    const shouldAlert = prev.ok || nowSec - (prev.lastAlertAt || 0) >= COOLDOWN_SEC;
-    if (shouldAlert) {
+    const failStreak = (Number(prev.failStreak) || 0) + 1;
+    const cooldownPassed = nowSec - (Number(prev.lastAlertAt) || 0) >= COOLDOWN_SEC;
+    if (failStreak >= FAIL_THRESHOLD && (!prev.alerted || cooldownPassed)) {
       await api.sendMessage({
         chat_id: cfg.chatId,
         text:
           `🚨 <b>[External Watchdog] Сбой VPN / VPS</b>\n` +
+          `Подряд проверок с ошибкой: <b>${failStreak}</b>\n` +
           `Причина: <code>${check.reason}</code>\n` +
           `Проверка выполнена с серверов Telegram.`,
         parse_mode: 'HTML',
         reply_markup: markup,
       });
-      await kv.set(WATCHDOG_KEY, { ok: false, lastAlertAt: nowSec, reason: check.reason });
+      await kv.set(WATCHDOG_KEY, {
+        ok: false,
+        failStreak,
+        alerted: true,
+        lastAlertAt: nowSec,
+        reason: check.reason,
+      });
     } else {
-      await kv.set(WATCHDOG_KEY, { ...prev, ok: false, reason: check.reason });
+      await kv.set(WATCHDOG_KEY, {
+        ok: false,
+        failStreak,
+        alerted: Boolean(prev.alerted),
+        lastAlertAt: Number(prev.lastAlertAt) || 0,
+        reason: check.reason,
+      });
     }
     return;
   }
 
-  if (!prev.ok) {
+  if (prev.alerted) {
     await api.sendMessage({
       chat_id: cfg.chatId,
       text:
@@ -76,5 +97,11 @@ export default async function () {
     });
   }
 
-  await kv.set(WATCHDOG_KEY, { ok: true, lastAlertAt: prev.lastAlertAt || 0, reason: '' });
+  await kv.set(WATCHDOG_KEY, {
+    ok: true,
+    failStreak: 0,
+    alerted: false,
+    lastAlertAt: Number(prev.lastAlertAt) || 0,
+    reason: '',
+  });
 }

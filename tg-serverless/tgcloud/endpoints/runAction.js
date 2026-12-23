@@ -1,19 +1,17 @@
 import { EndpointError } from 'sdk';
-import { getAppConfig, isOwner, callVps } from '../lib/config.js';
+import { getAppConfig, assertOwnerInitData, callVps } from '../lib/config.js';
 
 const ALLOWED_ACTIONS = new Set([
   'check_nodes',
   'rotate_protocols',
   'restart_relay',
   'restart_xray',
+  'refresh_smartdns',
 ]);
 
 export default async function (input, ctx) {
   const cfg = await getAppConfig();
-  const userId = ctx?.initData?.user?.id;
-  if (!isOwner(userId, cfg)) {
-    throw new EndpointError('Forbidden', { code: 'FORBIDDEN' });
-  }
+  assertOwnerInitData(ctx, cfg);
 
   const action = String(input?.action || '');
   if (!ALLOWED_ACTIONS.has(action)) {

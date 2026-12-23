@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <meta name="referrer" content="no-referrer" />
   <title>VPN Панель</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
@@ -79,6 +80,10 @@
       color: var(--text);
       border: 1px solid var(--border);
     }
+    button.mini {
+      padding: 6px 10px;
+      font-size: 12px;
+    }
     button:disabled { opacity: 0.5; }
     .proto-row {
       display: flex;
@@ -91,6 +96,7 @@
     .proto-row:last-child { border-bottom: none; }
     .proto-name { font-size: 13px; font-weight: 600; }
     .proto-sub { font-size: 11px; color: var(--muted); }
+    .btn-group { display: flex; gap: 6px; flex-wrap: wrap; }
     .toast {
       position: fixed;
       left: 12px;
@@ -122,7 +128,7 @@
       <h1>VPN Панель</h1>
       <div class="sub" id="updatedAt">Загрузка...</div>
     </div>
-    <button class="secondary" id="refreshBtn" style="padding:7px 12px;">Обновить</button>
+    <button class="secondary mini" id="refreshBtn">Обновить</button>
   </header>
 
   <div class="error-box" id="errorBox"></div>
@@ -152,9 +158,15 @@
 
   <div class="actions">
     <button id="btnCheck" data-action="check_nodes">Проверить EU-ноды</button>
+    <button id="btnSdns" data-action="refresh_smartdns" class="secondary">Обновить Smart DNS</button>
     <button id="btnRotate" data-action="rotate_protocols" class="secondary">Заменить доп. прот.</button>
     <button id="btnRelay" data-action="restart_relay" class="secondary">Рестарт SPB Relay</button>
-    <button id="btnXray" data-action="restart_xray" class="secondary">Рестарт Docker Xray</button>
+    <button id="btnXray" data-action="restart_xray" class="secondary" style="grid-column:span 2;">Рестарт Docker Xray</button>
+  </div>
+
+  <div class="card" style="margin-bottom:12px;">
+    <h2>e0f.cx Smart DNS</h2>
+    <div id="sdnsList"><div class="meta">Загрузка...</div></div>
   </div>
 
   <div class="card" style="margin-bottom:12px;">
@@ -177,13 +189,34 @@
     }
 
     const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     let toastTimer;
+
     function showToast(msg) {
       const el = $('toast');
       el.textContent = msg;
       el.style.display = 'block';
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3500);
+    }
+
+    async function copyText(val, label) {
+      if (!val) { showToast('Пустое значение'); return; }
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(val);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = val;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        }
+        showToast('Скопировано: ' + label);
+      } catch {
+        showToast('Не удалось скопировать');
+      }
     }
 
     function callEndpoint(name, input) {
@@ -225,28 +258,48 @@
       const ex = data.extra_protocols || {};
       $('extraMeta').textContent = `AWG: ${ex.awg || 0} | TT: ${ex.tt || 0} | Hy2: ${ex.hy2 || 0}`;
 
+      const servers = dns.servers || [];
+      $('sdnsList').innerHTML = servers.length
+        ? servers.map((s, i) => `
+            <div class="proto-row">
+              <div>
+                <div class="proto-name">${esc(s.region || s.name)}</div>
+                <div class="proto-sub">${esc(dns.fetched_at ? 'Обновлён ' + dns.fetched_at : 'Smart DNS')}</div>
+              </div>
+              <div class="btn-group">
+                ${s.doh ? `<button class="secondary mini" data-sdns="${i}" data-kind="doh">DoH</button>` : ''}
+                ${s.plainDns ? `<button class="secondary mini" data-sdns="${i}" data-kind="plainDns">IP</button>` : ''}
+                ${s.dot ? `<button class="secondary mini" data-sdns="${i}" data-kind="dot">DoT</button>` : ''}
+              </div>
+            </div>
+          `).join('')
+        : '<div class="meta">Кэш пуст — нажмите «Обновить Smart DNS»</div>';
+      $('sdnsList').querySelectorAll('button[data-sdns]').forEach((btn) => {
+        btn.onclick = () => {
+          const item = servers[Number(btn.dataset.sdns)];
+          const kind = btn.dataset.kind;
+          if (!item || !item[kind]) return;
+          copyText(item[kind], `${kind.toUpperCase()} ${item.region || item.name}`);
+        };
+      });
+
       const protos = data.relay_protocols || [];
       $('protoList').innerHTML = protos.length
         ? protos.map((p, i) => `
             <div class="proto-row">
               <div>
-                <div class="proto-name">${p.name || p.type}</div>
-                <div class="proto-sub">${p.type} · порт ${p.port}</div>
+                <div class="proto-name">${esc(p.name || p.type)}</div>
+                <div class="proto-sub">${esc(p.type)} · порт ${esc(p.port)}</div>
               </div>
-              <button class="secondary" style="padding:6px 10px;font-size:12px;" data-copy="${i}">Копировать</button>
+              <button class="secondary mini" data-copy="${i}">Копировать</button>
             </div>
           `).join('')
         : '<div class="meta">Нет данных</div>';
       $('protoList').querySelectorAll('button[data-copy]').forEach((btn) => {
-        btn.onclick = async () => {
+        btn.onclick = () => {
           const item = protos[Number(btn.dataset.copy)];
           if (!item || !item.uri) return;
-          try {
-            await navigator.clipboard.writeText(item.uri);
-            showToast('Скопировано: ' + (item.name || item.type));
-          } catch {
-            showToast('Не удалось скопировать');
-          }
+          copyText(item.uri, item.name || item.type);
         };
       });
 
@@ -254,17 +307,17 @@
       $('profileList').innerHTML = profs.length
         ? profs.map((p) => `
             <div class="proto-row">
-              <div class="proto-name">${p.name}</div>
-              <div class="proto-sub">${p.total_nodes} серверов (AWG: ${p.awg_count})</div>
+              <div class="proto-name">${esc(p.name)}</div>
+              <div class="proto-sub">${esc(p.total_nodes)} серверов (AWG: ${esc(p.awg_count)})</div>
             </div>
           `).join('')
         : '<div class="meta">Нет профилей</div>';
     }
 
-    async function refresh() {
+    async function refresh(force = false) {
       $('refreshBtn').disabled = true;
       try {
-        const data = await callEndpoint('getStatus', {});
+        const data = await callEndpoint('getStatus', force ? { force: true } : {});
         render(data);
       } catch (err) {
         $('errorBox').textContent = err.message || String(err);
@@ -282,7 +335,7 @@
         try {
           const res = await callEndpoint('runAction', { action });
           showToast(res.message || 'Выполнено');
-          setTimeout(refresh, 1500);
+          setTimeout(() => refresh(true), 1200);
         } catch (err) {
           showToast('Ошибка: ' + (err.message || err));
         } finally {
@@ -291,8 +344,8 @@
       };
     });
 
-    $('refreshBtn').onclick = refresh;
-    refresh();
+    $('refreshBtn').onclick = () => refresh(true);
+    refresh(false);
   </script>
 </body>
 </html>

@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.13.0 — 2026-12-23
+- **Стабильность и антифлап:**
+  - `e0f_sub_server.py`: `HTTPServer` заменён на `ThreadingHTTPServer` (убраны блокировки и `BrokenPipeError`).
+  - Локальный `vpn_watchdog_worker` больше не шлёт дублирующие TG-алерты при `ENABLE_SUB_TG_BOT=false` (остаётся автоперезапуск `xray.service` и лог).
+  - Внешний `tgcloud/tasks/watchdog.js` требует 2 подряд провала (~10 мин) перед алертом и шлёт «Восстановлено» только после реального алерта.
+- **Усиление безопасности Mini App и `origin.xankrug.space`:**
+  - `/status` закрыт HTTP Basic Auth (больше не публичный).
+  - В `e0f_sub_server.py` добавлена защита от брутфорса по IP (5 ошибок за 5 мин → бан 10 мин, `HTTP 429`) и security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`).
+  - В Telegram Serverless добавлена проверка свежести `auth_date` (`assertOwnerInitData`), экранирование HTML (`esc()`) и `dist/robots.txt`.
+- **Актуальные адреса `e0f.cx Smart DNS` с кнопками копирования:**
+  - В `/api/dashboard-status` добавлен `smartdns.servers`, добавлен экшен `refresh_smartdns`.
+  - В Mini App и веб-дашборд добавлена карточка **«e0f.cx Smart DNS»** (кнопки `DoH` / `IP` / `DoT` + «Обновить Smart DNS»).
+
 ## v2.12.1 — 2026-12-23
 - Исправлен `UnboundLocalError: req_token` в `POST /api/tg_command` (`e0f_sub_server.py`).
 
