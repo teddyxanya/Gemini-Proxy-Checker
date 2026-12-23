@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.13.1 — 2026-12-23
+- Исправлена ошибка синтаксиса JS (`SyntaxError` в кавычках `btns.push(...)`) в `build_dashboard_html()`, из-за которой веб-дашборд зависал на «Загрузка...».
+
 ## v2.13.0 — 2026-12-23
 - **Стабильность и антифлап:**
   - `e0f_sub_server.py`: `HTTPServer` заменён на `ThreadingHTTPServer` (убраны блокировки и `BrokenPipeError`).

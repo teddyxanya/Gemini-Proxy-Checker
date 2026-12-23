@@ -1203,6 +1203,9 @@ async function copyRelayUri(idx){
 async function copySdns(key, label){
   return copyText(window.__sdnsLinks[key] || "", label);
 }
+async function copySdnsBtn(el){
+  return copySdns(el.getAttribute("data-sdns"), el.getAttribute("data-lbl"));
+}
 function esc(s){
   return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 }
@@ -1231,9 +1234,9 @@ async function loadStatus(force=false){
     window.__sdnsLinks = {};
     document.getElementById("smartDnsBody").innerHTML = sList.map((s, i) => {
       const btns = [];
-      if(s.doh){ window.__sdnsLinks["doh"+i] = s.doh; btns.push("<button onclick=\"copySdns('doh"+i+"','DoH "+esc(s.region)+"')\">DoH</button>"); }
-      if(s.plainDns){ window.__sdnsLinks["ip"+i] = s.plainDns; btns.push("<button onclick=\"copySdns('ip"+i+"','IP "+esc(s.region)+"')\">IP</button>"); }
-      if(s.dot){ window.__sdnsLinks["dot"+i] = s.dot; btns.push("<button onclick=\"copySdns('dot"+i+"','DoT "+esc(s.region)+"')\">DoT</button>"); }
+      if(s.doh){ window.__sdnsLinks["doh"+i] = s.doh; btns.push("<button data-sdns='doh"+i+"' data-lbl='DoH' onclick='copySdnsBtn(this)'>DoH</button>"); }
+      if(s.plainDns){ window.__sdnsLinks["ip"+i] = s.plainDns; btns.push("<button data-sdns='ip"+i+"' data-lbl='IP' onclick='copySdnsBtn(this)'>IP</button>"); }
+      if(s.dot){ window.__sdnsLinks["dot"+i] = s.dot; btns.push("<button data-sdns='dot"+i+"' data-lbl='DoT' onclick='copySdnsBtn(this)'>DoT</button>"); }
       return "<tr><td>" + esc(s.region || s.name) + "</td><td style='display:flex;gap:6px;flex-wrap:wrap'>" + btns.join("") + "</td></tr>";
     }).join("") || "<tr><td colspan='2' class='meta'>Кэш пуст — нажмите «Обновить Smart DNS»</td></tr>";
     const rp = d.relay_protocols || [];
