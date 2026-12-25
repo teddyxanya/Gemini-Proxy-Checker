@@ -2,7 +2,7 @@
 
 ## v2.14.2 — 2026-12-25
 - **Санитизация публичного репо и конфига роутера:**
-  - Убраны захардкоженные `origin.xankrug.space` и IP VPS из `mihomo_builder.py`, `checker.py` (теперь берётся из `RELAY_PUBLIC_HOST`/`VPS_IP`) и `CHANGELOG.md`.
+  - Убраны захардкоженные личные домены и IP VPS из `mihomo_builder.py`, `checker.py` (теперь берётся из `RELAY_PUBLIC_HOST`/`VPS_IP`) и `CHANGELOG.md`.
   - В `router/mihomo/config.yaml` ссылка `sub-e0f` заменена на плейсхолдер `<MIHOMO_SUB_URL>`.
 
 ## v2.14.1 — 2026-12-25
