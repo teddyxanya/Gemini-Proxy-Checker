@@ -477,7 +477,7 @@ def build_relay_mihomo_proxies(
     xray_cfg_path: Path = Path("/usr/local/etc/xray/config.json"),
     hy2_cfg_path: Path = Path("/etc/hysteria/config.yaml"),
     relay_host: str = "",
-    ws_host: str = "origin.xankrug.space",
+    ws_host: str = "",
     configured_pbk: str = "",
     derive_pbk_fn: Optional[Callable[[str], str]] = None,
 ) -> List[Dict[str, Any]]:

@@ -1,8 +1,13 @@
 # Changelog
 
+## v2.14.2 — 2026-12-25
+- **Санитизация публичного репо и конфига роутера:**
+  - Убраны захардкоженные `origin.xankrug.space` и IP VPS из `mihomo_builder.py`, `checker.py` (теперь берётся из `RELAY_PUBLIC_HOST`/`VPS_IP`) и `CHANGELOG.md`.
+  - В `router/mihomo/config.yaml` ссылка `sub-e0f` заменена на плейсхолдер `<MIHOMO_SUB_URL>`.
+
 ## v2.14.1 — 2026-12-25
 - **Ссылки Mihomo в боте, веб-дашборде и Mini App:**
-  - `get_sub_urls()` возвращает `mihomo` (`https://origin.xankrug.space/mihomo?token=...`).
+  - `get_sub_urls()` возвращает `mihomo` (`<ORIGIN_SUB_URL>/mihomo?token=...`).
   - В командах `/profiles` и `/newprofile` добавлена ссылка **Роутер (Mihomo, без релеев)**, убран устаревший текст про `Mieru`/`Naive`.
   - В `/api/dashboard-status`, веб-дашборд и Telegram Mini App добавлены кнопки копирования **`Sub`** и **`Mihomo`** для каждого профиля.
 
@@ -20,7 +25,7 @@
   - `e0f_sub_server.py`: `HTTPServer` заменён на `ThreadingHTTPServer` (убраны блокировки и `BrokenPipeError`).
   - Локальный `vpn_watchdog_worker` больше не шлёт дублирующие TG-алерты при `ENABLE_SUB_TG_BOT=false` (остаётся автоперезапуск `xray.service` и лог).
   - Внешний `tgcloud/tasks/watchdog.js` требует 2 подряд провала (~10 мин) перед алертом и шлёт «Восстановлено» только после реального алерта.
-- **Усиление безопасности Mini App и `origin.xankrug.space`:**
+- **Усиление безопасности Mini App и `<ORIGIN_SUB_URL>`:**
   - `/status` закрыт HTTP Basic Auth (больше не публичный).
   - В `e0f_sub_server.py` добавлена защита от брутфорса по IP (5 ошибок за 5 мин → бан 10 мин, `HTTP 429`) и security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`).
   - В Telegram Serverless добавлена проверка свежести `auth_date` (`assertOwnerInitData`), экранирование HTML (`esc()`) и `dist/robots.txt`.
@@ -34,7 +39,7 @@
 ## v2.12.0 — 2026-12-23
 - **Миграция `@podpisici_bot` на Telegram Serverless (`tg-serverless/`):**
   - Обработчик всех команд (`tgcloud/handlers/message.js`) проксирует команды на VPS `POST /api/tg_command` с Basic Auth и ограничением по владельцу.
-  - Внешний 5-минутный watchdog (`tgcloud/tasks/watchdog.js`, cron `*/5 * * * *`) проверяет `origin.xankrug.space/api/dashboard-status` прямо с серверов Telegram (30-мин антиспам-кулдаун + уведомление о восстановлении).
+  - Внешний 5-минутный watchdog (`tgcloud/tasks/watchdog.js`, cron `*/5 * * * *`) проверяет `<ORIGIN_SUB_URL>/api/dashboard-status` прямо с серверов Telegram (30-мин антиспам-кулдаун + уведомление о восстановлении).
   - Встроенная **Telegram Mini App** панель (`dist/index.html` + `endpoints/getStatus.js`, `endpoints/runAction.js`) со статусами, кнопками действий и копированием всех 8 ссылок `SPB Relay`.
   - Конфиг и секреты хранятся только в `sdk/kv` (`app:config`), задаются через `tasks/setConfig.js` — 0 секретов в git.
 - **Защита `POST /api/tg_command` в `e0f_sub_server.py`:** теперь требует HTTP Basic Auth для всех внешних/проксированных запросов (проверка `X-Forwarded-For`/`X-Real-IP`) и ставит `Cache-Control: no-cache, no-store, must-revalidate`.

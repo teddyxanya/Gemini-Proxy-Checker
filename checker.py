@@ -38,11 +38,19 @@ logging.basicConfig(
 logger = logging.getLogger("eu-node-checker")
 
 EXCLUDED_KEYWORDS = ("spb", "russia", "transit", "relay")
-EXCLUDED_HOSTS = {"194.87.196.158", "127.0.0.1", "localhost"}
+EXCLUDED_HOSTS = {"127.0.0.1", "localhost"}
+
+
+def _refresh_excluded_hosts() -> None:
+    for key in ("RELAY_PUBLIC_HOST", "VPS_IP"):
+        val = (os.getenv(key) or "").strip()
+        if val:
+            EXCLUDED_HOSTS.add(val)
 
 
 def load_env_file(env_path: Path = Path(".env")) -> None:
     if not env_path.exists():
+        _refresh_excluded_hosts()
         return
     with env_path.open("r", encoding="utf-8") as f:
         for line in f:
@@ -54,6 +62,7 @@ def load_env_file(env_path: Path = Path(".env")) -> None:
             v = v.strip().strip('"').strip("'")
             if k and k not in os.environ:
                 os.environ[k] = v
+    _refresh_excluded_hosts()
 
 
 def get_free_port() -> int:
