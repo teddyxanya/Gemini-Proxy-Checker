@@ -2536,7 +2536,7 @@ class SubscriptionHandler(BaseHTTPRequestHandler):
             return
 
         # 3.05 Native Mihomo (Clash Meta) YAML subscription endpoint: /mihomo, /clash
-        # Default for home router: excludes SPB Relays (&relays=0) and AWG (&awg=0); TrustTunnel H2+H3 on (&tt_h3=1)
+        # Default for home router: excludes SPB Relays (&relays=0), includes AWG (&awg=1) and TrustTunnel H2+H3 (&tt_h3=1)
         if path in ("/mihomo", "/clash"):
             if not profile_cache or req_token not in profile_cache:
                 do_sync()
@@ -2551,7 +2551,7 @@ class SubscriptionHandler(BaseHTTPRequestHandler):
                 return
 
             include_relays = qs.get("relays", ["0"])[0].lower() in ("1", "true", "yes")
-            include_awg = qs.get("awg", ["0"])[0].lower() in ("1", "true", "yes")
+            include_awg = qs.get("awg", ["1"])[0].lower() in ("1", "true", "yes")
             include_tt_h3 = qs.get("tt_h3", ["1"])[0].lower() in ("1", "true", "yes")
 
             exclude_hosts = []
