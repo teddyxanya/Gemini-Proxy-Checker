@@ -305,13 +305,27 @@
 
       const profs = data.profiles || [];
       $('profileList').innerHTML = profs.length
-        ? profs.map((p) => `
+        ? profs.map((p, i) => `
             <div class="proto-row">
-              <div class="proto-name">${esc(p.name)}</div>
-              <div class="proto-sub">${esc(p.total_nodes)} серверов (AWG: ${esc(p.awg_count)})</div>
+              <div>
+                <div class="proto-name">${esc(p.name)}</div>
+                <div class="proto-sub">${esc(p.total_nodes)} серверов (AWG: ${esc(p.awg_count)})</div>
+              </div>
+              <div class="btn-group">
+                ${p.sub_url ? `<button class="secondary mini" data-prof="${i}" data-kind="sub_url">Sub</button>` : ''}
+                ${p.mihomo_url ? `<button class="secondary mini" data-prof="${i}" data-kind="mihomo_url">Mihomo</button>` : ''}
+              </div>
             </div>
           `).join('')
         : '<div class="meta">Нет профилей</div>';
+      $('profileList').querySelectorAll('button[data-prof]').forEach((btn) => {
+        btn.onclick = () => {
+          const item = profs[Number(btn.dataset.prof)];
+          const kind = btn.dataset.kind;
+          if (!item || !item[kind]) return;
+          copyText(item[kind], (kind === 'mihomo_url' ? 'Mihomo ' : 'Sub ') + item.name);
+        };
+      });
     }
 
     async function refresh(force = false) {

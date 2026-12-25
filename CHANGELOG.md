@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.14.1 — 2026-12-25
+- **Ссылки Mihomo в боте, веб-дашборде и Mini App:**
+  - `get_sub_urls()` возвращает `mihomo` (`https://origin.xankrug.space/mihomo?token=...`).
+  - В командах `/profiles` и `/newprofile` добавлена ссылка **Роутер (Mihomo, без релеев)**, убран устаревший текст про `Mieru`/`Naive`.
+  - В `/api/dashboard-status`, веб-дашборд и Telegram Mini App добавлены кнопки копирования **`Sub`** и **`Mihomo`** для каждого профиля.
+
 ## v2.14.0 — 2026-12-25
 - **Нативная Mihomo (Clash Meta) подписка (`/mihomo` и `/clash`):**
   - Добавлен `mihomo_builder.py` (без сторонних зависимостей, поддержка `vless`, `trojan`, `ss`, `hysteria2`, `trusttunnel` H2+H3, опционально `wireguard`/AWG).

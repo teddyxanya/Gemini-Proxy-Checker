@@ -123,7 +123,8 @@ def get_sub_urls(token: str) -> dict:
     backup_base = clean_base_url(backup_raw) or origin_base
     return {
         "origin": f"{origin_base}/sub?token={token}",
-        "backup": f"{backup_base}/sub?token={token}"
+        "backup": f"{backup_base}/sub?token={token}",
+        "mihomo": f"{origin_base}/mihomo?token={token}",
     }
 
 
@@ -778,11 +779,15 @@ def get_vpn_stack_status(force: bool = False) -> Dict[str, Any]:
     for p in profiles.values():
         if not isinstance(p, dict):
             continue
-        p_info = profile_cache.get(p.get("sub_token", ""), {})
+        p_tok = p.get("sub_token", "")
+        p_info = profile_cache.get(p_tok, {})
+        p_urls = get_sub_urls(p_tok) if p_tok else {"origin": "", "mihomo": ""}
         profile_list.append({
             "name": str(p.get("name") or ""),
             "total_nodes": int(p_info.get("total_count", 0)),
             "awg_count": int(p_info.get("awg_count", 0)),
+            "sub_url": p_urls["origin"],
+            "mihomo_url": p_urls["mihomo"],
         })
 
     extra_counts = {
@@ -1158,7 +1163,7 @@ def build_dashboard_html() -> str:
   <div class="card">
     <div class="label">Профили подписок</div>
     <table>
-      <thead><tr><th>Профиль</th><th>Всего узлов</th><th>AWG</th></tr></thead>
+      <thead><tr><th>Профиль</th><th>Узлы / AWG</th><th>Ссылки</th></tr></thead>
       <tbody id="profilesBody"><tr><td colspan="3" class="meta">—</td></tr></tbody>
     </table>
   </div>
@@ -1167,6 +1172,7 @@ def build_dashboard_html() -> str:
 <script>
 window.__relayLinks = {};
 window.__sdnsLinks = {};
+window.__profLinks = {};
 function toast(msg, ok=true){
   const el = document.getElementById("toast");
   el.textContent = msg;
@@ -1205,6 +1211,9 @@ async function copySdns(key, label){
 }
 async function copySdnsBtn(el){
   return copySdns(el.getAttribute("data-sdns"), el.getAttribute("data-lbl"));
+}
+async function copyProfBtn(el){
+  return copyText(window.__profLinks[el.getAttribute("data-prof")] || "", el.getAttribute("data-lbl"));
 }
 function esc(s){
   return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
@@ -1246,7 +1255,13 @@ async function loadStatus(force=false){
       "<tr><td>" + esc(x.name) + "</td><td>" + esc(x.port) + "</td><td><button onclick='copyRelayUri(" + i + ")'>Копировать</button></td></tr>"
     ).join("") || "<tr><td colspan='3' class='meta'>Конфиг SPB Relay не найден</td></tr>";
     const tb = document.getElementById("profilesBody");
-    tb.innerHTML = (d.profiles || []).map(p => "<tr><td>" + esc(p.name) + "</td><td>" + p.total_nodes + "</td><td>" + p.awg_count + "</td></tr>").join("") || "<tr><td colspan='3' class='meta'>Нет профилей</td></tr>";
+    window.__profLinks = {};
+    tb.innerHTML = (d.profiles || []).map((p, i) => {
+      const btns = [];
+      if(p.sub_url){ window.__profLinks["sub"+i] = p.sub_url; btns.push("<button data-prof='sub"+i+"' data-lbl='Sub' onclick='copyProfBtn(this)'>Sub</button>"); }
+      if(p.mihomo_url){ window.__profLinks["mh"+i] = p.mihomo_url; btns.push("<button data-prof='mh"+i+"' data-lbl='Mihomo' onclick='copyProfBtn(this)'>Mihomo</button>"); }
+      return "<tr><td>" + esc(p.name) + "</td><td>" + p.total_nodes + " / " + p.awg_count + "</td><td style='display:flex;gap:6px;flex-wrap:wrap'>" + btns.join("") + "</td></tr>";
+    }).join("") || "<tr><td colspan='3' class='meta'>Нет профилей</td></tr>";
   }catch(e){
     toast("Сбой запроса статуса: " + e.message, false);
   }
@@ -2114,11 +2129,12 @@ def execute_proxy_command(cmd: str, args: list, sender_user_id: str = "", chat_i
         urls = get_sub_urls(res['sub_token'])
         lines = [
             f"✅ <b>Профиль «{res['name']}» успешно создан!</b>\n",
-            "🔗 <b>Ссылки подписки для Shadowrocket:</b>",
-            f"🔹 <b>Основная (Origin VPS):</b>\n<code>{urls['origin']}</code>",
+            "🔗 <b>Ссылки подписки:</b>",
+            f"🔹 <b>Shadowrocket (Origin VPS):</b>\n<code>{urls['origin']}</code>",
+            f"📡 <b>Роутер (Mihomo, без релеев):</b>\n<code>{urls['mihomo']}</code>",
             f"🔸 <b>Резервная (Cloudflare Edge):</b>\n<code>{urls['backup']}</code>\n",
             f"⚡ <b>AmneziaWG:</b> {res['awg_count']} серверов (с тегом [{res['name']}])",
-            f"🛡 <b>Доп. протоколы:</b> {res['total_nodes'] - res['awg_count']} (Mieru, TrustTunnel, Hysteria2, Naive)",
+            f"🛡 <b>Доп. протоколы:</b> {res['total_nodes'] - res['awg_count']} (TrustTunnel, Hysteria2, SPB Relay)",
             f"Всего в подписке: <b>{res['total_nodes']} узлов</b>"
         ]
         if res.get("warnings"):
@@ -2154,7 +2170,8 @@ def execute_proxy_command(cmd: str, args: list, sender_user_id: str = "", chat_i
             total = info.get("total_count", 0)
             awg = info.get("awg_count", 0)
             lines.append(f"👤 <b>Профиль: {p_name}</b> ({total} узлов, AWG: {awg})")
-            lines.append(f"🔹 <b>Основная (Origin):</b>\n<code>{urls['origin']}</code>")
+            lines.append(f"🔹 <b>Shadowrocket (Origin):</b>\n<code>{urls['origin']}</code>")
+            lines.append(f"📡 <b>Роутер (Mihomo, без релеев):</b>\n<code>{urls['mihomo']}</code>")
             lines.append(f"🔸 <b>Резервная (Cloudflare):</b>\n<code>{urls['backup']}</code>\n")
         return {"handled": True, "text": "\n".join(lines)}
 
