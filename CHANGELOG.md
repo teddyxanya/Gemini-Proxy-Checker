@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.14.0 — 2026-12-25
+- **Нативная Mihomo (Clash Meta) подписка (`/mihomo` и `/clash`):**
+  - Добавлен `mihomo_builder.py` (без сторонних зависимостей, поддержка `vless`, `trojan`, `ss`, `hysteria2`, `trusttunnel` H2+H3, опционально `wireguard`/AWG).
+  - Добавлен фильтр `include_relays` / `exclude_hosts`: по умолчанию для домашнего роутера SPB Relay и SPB Transit **исключены** (`relays=0`, `awg=0`, `tt_h3=1`). Для включения релеев доступен `?relays=1`.
+  - Эндпоинты `/mihomo` и `/clash` добавлены в `e0f_sub_server.py` (с проверкой `sub_token` и `Cache-Control: no-store`) и в pass-through `cf-sub-worker/src/index.js`.
+
 ## v2.13.1 — 2026-12-23
 - Исправлена ошибка синтаксиса JS (`SyntaxError` в кавычках `btns.push(...)`) в `build_dashboard_html()`, из-за которой веб-дашборд зависал на «Загрузка...».
 

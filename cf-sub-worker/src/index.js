@@ -144,12 +144,16 @@ export default {
       });
     }
 
-    // Token-gated Smart DNS config pass-through (NO KV caching)
+    // Token-gated Smart DNS & Mihomo YAML pass-through (NO KV caching)
     if (
       url.pathname === "/smartdns-conf" ||
       url.pathname === "/smartdns-conf/" ||
       url.pathname === "/doheof.conf" ||
-      url.pathname === "/doheof.conf/"
+      url.pathname === "/doheof.conf/" ||
+      url.pathname === "/mihomo" ||
+      url.pathname === "/mihomo/" ||
+      url.pathname === "/clash" ||
+      url.pathname === "/clash/"
     ) {
       const token = url.searchParams.get("token") || "";
       if (!token) {

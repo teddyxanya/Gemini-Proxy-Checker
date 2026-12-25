@@ -2518,6 +2518,59 @@ class SubscriptionHandler(BaseHTTPRequestHandler):
                 self.wfile.write(sub_bytes)
             return
 
+        # 3.05 Native Mihomo (Clash Meta) YAML subscription endpoint: /mihomo, /clash
+        # Default for home router: excludes SPB Relays (&relays=0) and AWG (&awg=0); TrustTunnel H2+H3 on (&tt_h3=1)
+        if path in ("/mihomo", "/clash"):
+            if not profile_cache or req_token not in profile_cache:
+                do_sync()
+
+            matched_profile = profile_cache.get(req_token)
+            if not matched_profile:
+                self.send_response(403)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+                self.end_headers()
+                self.wfile.write(b"403 Forbidden: Invalid subscription token.\n")
+                return
+
+            include_relays = qs.get("relays", ["0"])[0].lower() in ("1", "true", "yes")
+            include_awg = qs.get("awg", ["0"])[0].lower() in ("1", "true", "yes")
+            include_tt_h3 = qs.get("tt_h3", ["1"])[0].lower() in ("1", "true", "yes")
+
+            exclude_hosts = []
+            if not include_relays:
+                env_vars = load_env()
+                relay_host = (env_vars.get("RELAY_PUBLIC_HOST") or "").strip()
+                if relay_host:
+                    exclude_hosts.append(relay_host)
+                origin_url = (env_vars.get("ORIGIN_SUB_URL") or "").strip()
+                if origin_url:
+                    parsed_origin = urllib.parse.urlparse(origin_url)
+                    if parsed_origin.hostname:
+                        exclude_hosts.append(parsed_origin.hostname)
+
+            from mihomo_builder import build_mihomo_yaml_from_sub_b64
+            yaml_text = build_mihomo_yaml_from_sub_b64(
+                matched_profile["b64"],
+                include_awg=include_awg,
+                include_tt_h3=include_tt_h3,
+                include_relays=include_relays,
+                exclude_hosts=exclude_hosts,
+            )
+            payload = yaml_text.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/yaml; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Connection", "close")
+            self.send_header("Profile-Update-Interval", "1")
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("Expires", "0")
+            self.end_headers()
+            if self.command != 'HEAD':
+                self.wfile.write(payload)
+            return
+
         # 3.1 Shadowrocket conf endpoint
         if path in ("/conf", "/shadowrocket.conf"):
             conf_path = Path(__file__).resolve().parent / "shadowrocket.conf"
